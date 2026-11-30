@@ -27,6 +27,7 @@ Item tooltips show the icons of the professions that use the item as a reagent. 
 *   `/ted proficons bottom | title` sets the profession icon position
 *   `/ted proficons small | medium | large` sets the profession icon size
 *   `/ted proficons all | learned | manual` sets the profession filter
+*   `/ted color stack | itemid | spellid | iconid | repair <RRGGBB>` sets the color of a value (also available as color swatches in the options panel); `/ted color reset` restores the defaults
 
 ## Releasing
 

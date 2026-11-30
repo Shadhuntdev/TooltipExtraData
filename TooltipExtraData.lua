@@ -24,6 +24,15 @@ local defaults = {
     proficons  = true,  -- icons of the professions that use the item as a reagent
   },
 
+  -- Color of the shown values (hex RRGGBB), set with the color swatches or /ted color
+  colors = {
+    stack   = "808080", -- stack numbers (current/max)
+    itemid  = "ffffff",
+    spellid = "ffffff",
+    iconid  = "ffffff",
+    repair  = "808080", -- repair percentage on player tooltips
+  },
+
   professionIcons = {
     position = "bottom", -- "bottom" (end of tooltip) | "title" (below the item name)
     size     = "medium", -- "small" | "medium" | "large"
@@ -57,6 +66,42 @@ end
 
 local function Enabled()
   return TooltipExtraDataDB and TooltipExtraDataDB.enabled
+end
+
+local function NormalizeHex(hex)
+  if type(hex) ~= "string" then return nil end
+  hex = hex:gsub("^#", ""):lower()
+  if hex:match("^%x%x%x%x%x%x$") then
+    return hex
+  end
+  return nil
+end
+
+local function HexToRGB(hex)
+  hex = NormalizeHex(hex) or "ffffff"
+  return tonumber(hex:sub(1, 2), 16) / 255,
+    tonumber(hex:sub(3, 4), 16) / 255,
+    tonumber(hex:sub(5, 6), 16) / 255
+end
+
+local function RGBToHex(r, g, b)
+  local function byte(v)
+    return math.floor(math.max(0, math.min(1, tonumber(v) or 1)) * 255 + 0.5)
+  end
+  return string.format("%02x%02x%02x", byte(r), byte(g), byte(b))
+end
+
+local function GetColorHex(key)
+  local colors = TooltipExtraDataDB and TooltipExtraDataDB.colors
+  return (colors and NormalizeHex(colors[key])) or defaults.colors[key]
+end
+
+local function GetColor(key)
+  return HexToRGB(GetColorHex(key))
+end
+
+local function ColorByKey(key, text)
+  return "|cff" .. GetColorHex(key) .. tostring(text) .. "|r"
 end
 
 local function ModuleOn(key)
@@ -238,7 +283,7 @@ local function getTooltipName(tooltip)
   return tooltip and tooltip.GetName and tooltip:GetName() or nil
 end
 
-local function addDoubleLine(tooltip, leftText, rightText)
+local function addDoubleLine(tooltip, leftText, rightText, rr, rg, rb)
   if not tooltip or not tooltip.AddDoubleLine then return end
 
   local ok = SafeCall(
@@ -247,9 +292,9 @@ local function addDoubleLine(tooltip, leftText, rightText)
     leftText,
     rightText,
     nil, nil, nil,
-    WHITE_FONT_COLOR.r,
-    WHITE_FONT_COLOR.g,
-    WHITE_FONT_COLOR.b
+    rr or WHITE_FONT_COLOR.r,
+    rg or WHITE_FONT_COLOR.g,
+    rb or WHITE_FONT_COLOR.b
   )
 
   if ok then
@@ -703,7 +748,7 @@ function TED.Modules.Stack(tooltip, itemId, currentCount)
 
   local displayText = tostring(currentNum) .. "/" .. tostring(maxNum)
 
-  local ok = SafeCall(right1.SetText, right1, Gray(displayText))
+  local ok = SafeCall(right1.SetText, right1, ColorByKey("stack", displayText))
   if ok then
     SafeCall(right1.Show, right1)
     SafeCall(tooltip.Show, tooltip)
@@ -720,7 +765,7 @@ function TED.Modules.ItemID(tooltip, itemId)
   if not itemId then return end
 
   if wasAdded(tooltip, "itemid", itemId) then return end
-  addDoubleLine(tooltip, "ItemID", tostring(itemId))
+  addDoubleLine(tooltip, "ItemID", tostring(itemId), GetColor("itemid"))
   markAdded(tooltip, "itemid", itemId)
 end
 
@@ -733,7 +778,7 @@ function TED.Modules.SpellID(tooltip, spellId)
   if not spellId then return end
 
   if wasAdded(tooltip, "spellid", spellId) then return end
-  addDoubleLine(tooltip, "SpellID", tostring(spellId))
+  addDoubleLine(tooltip, "SpellID", tostring(spellId), GetColor("spellid"))
   markAdded(tooltip, "spellid", spellId)
 end
 
@@ -746,7 +791,7 @@ function TED.Modules.IconID(tooltip, iconId)
   if not iconId then return end
 
   if wasAdded(tooltip, "iconid", iconId) then return end
-  addDoubleLine(tooltip, "IconID", tostring(iconId))
+  addDoubleLine(tooltip, "IconID", tostring(iconId), GetColor("iconid"))
   markAdded(tooltip, "iconid", iconId)
 end
 
@@ -944,7 +989,7 @@ function TED.Modules.PlayerInfo(tooltip, unit, specName, itemLevel, repairPercen
   end
 
   if repairText and not wasAdded(tooltip, "playerrepair") then
-    addSingleLine(tooltip, Gray("Repair: [" .. repairText .. "]"))
+    addSingleLine(tooltip, Gray("Repair: ") .. ColorByKey("repair", "[" .. repairText .. "]"))
     markAdded(tooltip, "playerrepair")
   end
 end
@@ -1930,6 +1975,22 @@ SlashCmdList.TOOLTIPEXTRADATA = function(msg)
       print("/ted proficons bottom | title | small | medium | large | all | learned | manual")
     end
 
+  elseif msg == "color" or msg:match("^color ") then
+    local target, hex = msg:match("^color%s+(%S+)%s*(%S*)%s*$")
+    local colors = TooltipExtraDataDB.colors
+
+    if target == "reset" then
+      for key, value in pairs(defaults.colors) do
+        colors[key] = value
+      end
+      print("TooltipExtraData: colors reset")
+    elseif target and defaults.colors[target] and NormalizeHex(hex) then
+      colors[target] = NormalizeHex(hex)
+      print("TooltipExtraData: " .. target .. " color = |cff" .. colors[target] .. colors[target] .. "|r")
+    else
+      print("/ted color stack | itemid | spellid | iconid | repair <RRGGBB>   or   /ted color reset")
+    end
+
   else
     print("TooltipExtraData commands:")
     print("/ted on | off")
@@ -1937,6 +1998,7 @@ SlashCmdList.TOOLTIPEXTRADATA = function(msg)
     print("/ted proficons bottom | title  (position)")
     print("/ted proficons small | medium | large  (icon size)")
     print("/ted proficons all | learned | manual  (profession filter)")
+    print("/ted color stack | itemid | spellid | iconid | repair <RRGGBB>  (value color), /ted color reset")
   end
 end
 
@@ -1969,6 +2031,87 @@ local function CreateCheck(parent, label, tooltipText, getter, setter)
 
   cb:Refresh()
   return cb
+end
+
+-- Opens the Blizzard color picker. Supports the current API (SetupColorPickerAndShow)
+-- and the legacy one (func/cancelFunc fields).
+local function OpenColorPicker(r, g, b, onChange)
+  if not ColorPickerFrame then return end
+
+  local function current()
+    return ColorPickerFrame:GetColorRGB()
+  end
+  local function cancel()
+    onChange(r, g, b)
+  end
+
+  if ColorPickerFrame.SetupColorPickerAndShow then
+    ColorPickerFrame:SetupColorPickerAndShow({
+      r = r, g = g, b = b,
+      hasOpacity = false,
+      swatchFunc = function() onChange(current()) end,
+      cancelFunc = cancel,
+    })
+  else
+    ColorPickerFrame:Hide()
+    ColorPickerFrame.hasOpacity = false
+    ColorPickerFrame.opacityFunc = nil
+    ColorPickerFrame.previousValues = { r = r, g = g, b = b }
+    ColorPickerFrame.func = function() onChange(current()) end
+    ColorPickerFrame.cancelFunc = cancel
+    ColorPickerFrame:SetColorRGB(r, g, b)
+    ColorPickerFrame:Show()
+  end
+end
+
+-- Color swatch bound to TooltipExtraDataDB.colors[key]. Left click picks a color, right click resets it.
+local function CreateColorSwatch(parent, key, tooltipText)
+  local swatch = CreateFrame("Button", nil, parent)
+  swatch:SetSize(18, 18)
+  swatch:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+  local border = swatch:CreateTexture(nil, "BACKGROUND")
+  border:SetAllPoints()
+  border:SetColorTexture(0.6, 0.6, 0.6, 1)
+
+  local color = swatch:CreateTexture(nil, "ARTWORK")
+  color:SetPoint("TOPLEFT", 2, -2)
+  color:SetPoint("BOTTOMRIGHT", -2, 2)
+  swatch.color = color
+
+  local function setColor(r, g, b)
+    TooltipExtraDataDB.colors[key] = RGBToHex(r, g, b)
+    swatch:Refresh()
+  end
+
+  function swatch:Refresh()
+    self.color:SetColorTexture(GetColor(key))
+  end
+
+  swatch:SetScript("OnClick", function(_, button)
+    if button == "RightButton" then
+      TooltipExtraDataDB.colors[key] = defaults.colors[key]
+      swatch:Refresh()
+      return
+    end
+    local r, g, b = GetColor(key)
+    OpenColorPicker(r, g, b, setColor)
+  end)
+
+  swatch:SetScript("OnEnter", function(self)
+    border:SetColorTexture(1, 0.82, 0, 1)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(tooltipText or "Color", 1, 1, 1)
+    GameTooltip:AddLine("Left click: choose color. Right click: reset.", nil, nil, nil, true)
+    GameTooltip:Show()
+  end)
+  swatch:SetScript("OnLeave", function()
+    border:SetColorTexture(0.6, 0.6, 0.6, 1)
+    GameTooltip:Hide()
+  end)
+
+  swatch:Refresh()
+  return swatch
 end
 
 -- options: { { value = ..., text = ... }, ... }; buttons are laid out in `columns` columns.
@@ -2041,6 +2184,9 @@ panel:SetScript("OnShow", function(self)
   self._init = true
   self._checks = {}
 
+  -- Color swatches line up in one column, clear of the longest checkbox label.
+  local SWATCH_OFFSET = 280
+
   -- All options live in a scrollable content frame so the panel fits any window height.
   local scroll = CreateFrame("ScrollFrame", nil, self, "UIPanelScrollFrameTemplate")
   scroll:SetPoint("TOPLEFT", 0, -4)
@@ -2083,6 +2229,10 @@ panel:SetScript("OnShow", function(self)
   stackCB:SetPoint("TOPLEFT", enabledCB, "BOTTOMLEFT", 0, -10)
   table.insert(self._checks, stackCB)
 
+  local stackSwatch = CreateColorSwatch(content, "stack", "Stack color")
+  stackSwatch:SetPoint("LEFT", stackCB, "LEFT", SWATCH_OFFSET, 0)
+  table.insert(self._checks, stackSwatch)
+
   local itemIdCB = CreateCheck(
     content,
     "Show ItemID",
@@ -2092,6 +2242,10 @@ panel:SetScript("OnShow", function(self)
   )
   itemIdCB:SetPoint("TOPLEFT", stackCB, "BOTTOMLEFT", 0, -10)
   table.insert(self._checks, itemIdCB)
+
+  local itemidSwatch = CreateColorSwatch(content, "itemid", "ItemID color")
+  itemidSwatch:SetPoint("LEFT", itemIdCB, "LEFT", SWATCH_OFFSET, 0)
+  table.insert(self._checks, itemidSwatch)
 
   local spellIdCB = CreateCheck(
     content,
@@ -2103,6 +2257,10 @@ panel:SetScript("OnShow", function(self)
   spellIdCB:SetPoint("TOPLEFT", itemIdCB, "BOTTOMLEFT", 0, -10)
   table.insert(self._checks, spellIdCB)
 
+  local spellidSwatch = CreateColorSwatch(content, "spellid", "SpellID color")
+  spellidSwatch:SetPoint("LEFT", spellIdCB, "LEFT", SWATCH_OFFSET, 0)
+  table.insert(self._checks, spellidSwatch)
+
   local iconIdCB = CreateCheck(
     content,
     "Show IconID",
@@ -2113,6 +2271,10 @@ panel:SetScript("OnShow", function(self)
   iconIdCB:SetPoint("TOPLEFT", spellIdCB, "BOTTOMLEFT", 0, -10)
   table.insert(self._checks, iconIdCB)
 
+  local iconidSwatch = CreateColorSwatch(content, "iconid", "IconID color")
+  iconidSwatch:SetPoint("LEFT", iconIdCB, "LEFT", SWATCH_OFFSET, 0)
+  table.insert(self._checks, iconidSwatch)
+
   local playerInfoCB = CreateCheck(
     content,
     "Show Player Spec + ItemLvl + Repair",
@@ -2122,6 +2284,10 @@ panel:SetScript("OnShow", function(self)
   )
   playerInfoCB:SetPoint("TOPLEFT", iconIdCB, "BOTTOMLEFT", 0, -10)
   table.insert(self._checks, playerInfoCB)
+
+  local repairSwatch = CreateColorSwatch(content, "repair", "Repair color")
+  repairSwatch:SetPoint("LEFT", playerInfoCB, "LEFT", SWATCH_OFFSET, 0)
+  table.insert(self._checks, repairSwatch)
 
   local playerSelfCB = CreateCheck(
     content,

@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog,
 and this project follows Semantic Versioning.
 
+## [1.7.0] - 2026-11-30
+
+### Added
+- Color swatches in the options panel to color the stack numbers, the ItemID, SpellID and IconID values, and the repair percentage on player tooltips, for easier reading. Left click opens the color picker, right click resets the default color (gray for stack and repair, white for the IDs).
+- `/ted color stack|itemid|spellid|iconid|repair <RRGGBB>` sets a color and `/ted color reset` restores the defaults.
+
 ## [1.6.0] - 2026-11-21
 
 ### Added
@@ -170,7 +176,7 @@ and this project follows Semantic Versioning.
 ### Changed
 - Improved ID presentation inside the tooltip.
 
-## [Unreleased]
+## [1.7.0] - 2026-11-30
 
 ### Added
 - Option to show/hide IconID in the tooltip.
