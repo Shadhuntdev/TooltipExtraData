@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog,
 and this project follows Semantic Versioning.
 
+## [1.7.1] - 2026-12-04
+
+### Changed
+- Update interface id. Now 120107 (Retail 12.1.7) and 120200 (PTR 12.2.0), plus 16001 (Forever).
+
 ## [1.7.0] - 2026-11-30
 
 ### Added
