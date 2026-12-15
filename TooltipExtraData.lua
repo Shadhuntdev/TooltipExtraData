@@ -474,7 +474,65 @@ local inspectFrame = CreateFrame("Frame")
 local inspectTickerActive = false
 local pendingInspectUnit = nil
 local pendingInspectTooltip = nil
+local pendingInspectGUID = nil
+local pendingInspectStarted = nil
 local lastInspectRequestByKey = {}
+
+-- Si INSPECT_READY no llega (fuera de rango, otro addon pisó el NotifyInspect, etc.),
+-- liberamos la petición pendiente para no bloquear la cola para siempre.
+local INSPECT_TIMEOUT = 4
+-- Reintentos para leer la durabilidad: los tooltips de los objetos inspeccionados
+-- pueden no estar cargados todavía cuando llega INSPECT_READY.
+local REPAIR_RETRY_INTERVAL = 0.25
+local REPAIR_RETRY_MAX = 8
+local INCOMPLETE_CACHE_EXPIRE = 30
+local pendingInspectRetrying = false
+
+local function CanReadInspectRepair()
+  return C_TooltipInfo and C_TooltipInfo.GetInventoryItem and true or false
+end
+
+local function SafeGUIDMatches(unit, guid)
+  if type(unit) ~= "string" or guid == nil or IsSecret(guid) then return false end
+  if not UnitExists(unit) then return false end
+  local okGuid, unitGuid = pcall(UnitGUID, unit)
+  if not okGuid or unitGuid == nil or IsSecret(unitGuid) then return false end
+  local okCmp, same = pcall(function() return unitGuid == guid end)
+  return okCmp and same == true
+end
+
+-- Busca un token de unidad que apunte al GUID inspeccionado. El ratón puede haberse
+-- movido a otro jugador antes de que llegue INSPECT_READY.
+local function FindUnitByGUID(guid)
+  if SafeGUIDMatches("mouseover", guid) then return "mouseover" end
+  if SafeGUIDMatches("target", guid) then return "target" end
+  if SafeGUIDMatches("focus", guid) then return "focus" end
+  for i = 1, 4 do
+    local unit = "party" .. i
+    if SafeGUIDMatches(unit, guid) then return unit end
+  end
+  if IsInRaid and IsInRaid() then
+    for i = 1, 40 do
+      local unit = "raid" .. i
+      if SafeGUIDMatches(unit, guid) then return unit end
+    end
+  end
+  return nil
+end
+
+local function ResetPendingInspect(clearInspect)
+  if pendingInspectTooltip then
+    pendingInspectTooltip.TED_InspectPending = nil
+  end
+  pendingInspectUnit = nil
+  pendingInspectTooltip = nil
+  pendingInspectGUID = nil
+  pendingInspectStarted = nil
+  pendingInspectRetrying = false
+  if clearInspect and ClearInspectPlayer and not (InspectFrame and InspectFrame:IsShown()) then
+    SafeCall(ClearInspectPlayer)
+  end
+end
 
 local function GetSafeUnitKey(unit)
   -- Avoid UnitFullName() for inspect cache keys.
@@ -501,8 +559,15 @@ local function GetCachedInspectData(unit)
     return nil
   end
 
+  -- Si faltó el repair (tooltips de objetos aún sin cargar), la entrada dura poco
+  -- para que el próximo hover vuelva a inspeccionar en vez de esperar 10 minutos.
+  local expire = GetInspectCacheExpire()
+  if data.repairPercent == nil and CanReadInspectRepair() then
+    expire = math.min(expire, INCOMPLETE_CACHE_EXPIRE)
+  end
+
   local age = time() - (data.timestamp or 0)
-  if age >= GetInspectCacheExpire() then
+  if age >= expire then
     SafeTableSet(TED.InspectCache, key, nil)
     return nil
   end
@@ -510,8 +575,7 @@ local function GetCachedInspectData(unit)
   return data
 end
 
-local function SetCachedInspectData(unit, data)
-  local key = GetSafeUnitKey(unit)
+local function SetCachedInspectData(key, data)
   if not key or type(data) ~= "table" then return end
 
   data.timestamp = time()
@@ -565,7 +629,12 @@ end
 
 local function ProcessInspectQueue()
   if pendingInspectUnit then
-    return
+    local now = GetTime and GetTime() or time()
+    if pendingInspectStarted and (now - pendingInspectStarted) >= INSPECT_TIMEOUT then
+      ResetPendingInspect(false)
+    else
+      return
+    end
   end
 
   if InCombatLockdown and InCombatLockdown() then
@@ -578,10 +647,13 @@ local function ProcessInspectQueue()
       local tooltip = entry.tooltip
       local unit = ResolveInspectableUnit(tooltip)
 
-      if tooltip and tooltip:IsShown() and unit then
+      -- Solo inspeccionar si el ratón sigue sobre el mismo jugador que se encoló.
+      if tooltip and tooltip:IsShown() and unit and SafeGUIDMatches(unit, entry.key) then
         if CanInspect and CanInspect(unit, true) then
           pendingInspectUnit = unit
           pendingInspectTooltip = tooltip
+          pendingInspectGUID = entry.key
+          pendingInspectStarted = GetTime and GetTime() or time()
           if entry.key then
             SafeTableSet(lastInspectRequestByKey, entry.key, GetTime and GetTime() or time())
           end
@@ -668,7 +740,22 @@ local durableInventorySlots = {
   10, -- Hands
   16, -- Main hand
   17, -- Off hand
+  18, -- Ranged (Forever)
 }
+
+-- Patrón construido a partir de la cadena localizada de durabilidad ("Durability %d / %d").
+-- Un patrón genérico "N / M" también encajaba en otras líneas como "Upgrade Level: Hero 6/6",
+-- que en Retail aparece antes que la durabilidad y daba un porcentaje falso.
+local durabilityPattern
+do
+  local template = type(DURABILITY_TEMPLATE) == "string" and DURABILITY_TEMPLATE or nil
+  if template then
+    local p = template:gsub("%%%d?%$?d", "\001")
+    p = p:gsub("[%%%(%)%.%+%-%*%?%[%]%^%$]", "%%%0")
+    p = p:gsub("\001", "(%%d+)")
+    durabilityPattern = p
+  end
+end
 
 local function ParseDurabilityLine(text)
   if type(text) ~= "string" then
@@ -676,7 +763,12 @@ local function ParseDurabilityLine(text)
   end
 
   local ok, current, max = pcall(function()
-    local currentText, maxText = text:match("(%d+)%s*/%s*(%d+)")
+    local currentText, maxText
+    if durabilityPattern then
+      currentText, maxText = text:match(durabilityPattern)
+    else
+      currentText, maxText = text:match("(%d+)%s*/%s*(%d+)")
+    end
     return tonumber(currentText), tonumber(maxText)
   end)
 
@@ -717,6 +809,30 @@ local function GetInspectRepairPercent(unit)
   return (totalCurrent / totalMax) * 100
 end
 
+-- Para el propio jugador la API directa es inmediata y no depende de que el
+-- tooltip del objeto esté cargado.
+local function GetPlayerRepairPercent()
+  if not GetInventoryItemDurability then
+    return GetInspectRepairPercent("player")
+  end
+
+  local totalCurrent = 0
+  local totalMax = 0
+  for _, slot in ipairs(durableInventorySlots) do
+    local ok, current, max = pcall(GetInventoryItemDurability, slot)
+    current, max = ok and SafeNumber(current), ok and SafeNumber(max)
+    if current and max and max > 0 then
+      totalCurrent = totalCurrent + current
+      totalMax = totalMax + max
+    end
+  end
+
+  if totalMax <= 0 then
+    return nil
+  end
+
+  return (totalCurrent / totalMax) * 100
+end
 -- =========================
 -- Modules
 -- =========================
@@ -1090,7 +1206,7 @@ local function ApplyPlayerInfoToTooltip(tooltip, unit)
         itemLevel = avg
       end
     end
-    local repairPercent = GetInspectRepairPercent("player")
+    local repairPercent = GetPlayerRepairPercent()
 
     TED.Modules.PlayerInfo(tooltip, unit, specName, itemLevel, repairPercent)
     return
@@ -1751,20 +1867,29 @@ inspectFrame:SetScript("OnEvent", function(_, event, guid)
   if event ~= "INSPECT_READY" then return end
   if not pendingInspectUnit then return end
   if not guid then
-    if pendingInspectTooltip then
-      pendingInspectTooltip.TED_InspectPending = nil
-    end
-    pendingInspectUnit = nil
-    pendingInspectTooltip = nil
-    if ClearInspectPlayer then
-      SafeCall(ClearInspectPlayer)
-    end
+    ResetPendingInspect(true)
     ProcessInspectQueue()
     return
   end
 
+  -- INSPECT_READY también llega por inspecciones de Blizzard u otros addons
+  -- (p. ej. medidores de daño que inspeccionan al grupo). Ignorar las que no son nuestras.
+  local requestedGUID = pendingInspectGUID
+  if IsSecret(guid) or IsSecret(requestedGUID) then return end
+  local okCmp, same = pcall(function() return guid == requestedGUID end)
+  if not okCmp or not same then return end
+  -- Ya estamos reintentando leer el repair de esta misma inspección.
+  if pendingInspectRetrying then return end
+
   local currentTooltip = pendingInspectTooltip
-  local currentUnit = pendingInspectUnit
+  -- El ratón puede estar ya sobre otro jugador: leer los datos con un token que
+  -- apunte de verdad al GUID inspeccionado, no con "mouseover" a ciegas.
+  local currentUnit = FindUnitByGUID(requestedGUID)
+  if not currentUnit then
+    ResetPendingInspect(true)
+    ProcessInspectQueue()
+    return
+  end
 
   local specID = GetInspectSpecID(currentUnit)
   local specName = GetSpecNameByID(specID)
@@ -1777,7 +1902,7 @@ inspectFrame:SetScript("OnEvent", function(_, event, guid)
   local repairPercent = SafeNumber(GetInspectRepairPercent(currentUnit))
 
   if specName or (itemLevel and itemLevel > 0) or repairPercent then
-    SetCachedInspectData(currentUnit, {
+    SetCachedInspectData(requestedGUID, {
       specID = specID,
       specName = specName,
       itemLevel = itemLevel,
@@ -1785,28 +1910,60 @@ inspectFrame:SetScript("OnEvent", function(_, event, guid)
     })
   end
 
-  if currentTooltip and currentTooltip:IsShown() then
-    local liveUnit = ResolveInspectableUnit(currentTooltip)
-    if liveUnit then
-      local cached = GetCachedInspectData(liveUnit)
-      if cached then
-        TED.Modules.PlayerInfo(currentTooltip, liveUnit, cached.specName, cached.itemLevel, cached.repairPercent)
+  local function RefreshTooltip()
+    if currentTooltip and currentTooltip:IsShown() then
+      local liveUnit = ResolveInspectableUnit(currentTooltip)
+      if liveUnit then
+        local cached = GetCachedInspectData(liveUnit)
+        if cached then
+          TED.Modules.PlayerInfo(currentTooltip, liveUnit, cached.specName, cached.itemLevel, cached.repairPercent)
+        end
       end
     end
   end
 
-  if currentTooltip then
-    currentTooltip.TED_InspectPending = nil
+  local function Finish()
+    ResetPendingInspect(true)
+    ProcessInspectQueue()
   end
 
-  pendingInspectUnit = nil
-  pendingInspectTooltip = nil
+  RefreshTooltip()
 
-  if ClearInspectPlayer then
-    SafeCall(ClearInspectPlayer)
+  if repairPercent or not CanReadInspectRepair() then
+    Finish()
+    return
   end
 
-  ProcessInspectQueue()
+  -- Los tooltips de los objetos del jugador inspeccionado se cargan de forma asíncrona:
+  -- reintentar la lectura de durabilidad un poco antes de soltar la inspección
+  -- (ClearInspectPlayer borra los datos de inspección).
+  pendingInspectRetrying = true
+  pendingInspectStarted = GetTime and GetTime() or time()
+  local attempts = 0
+
+  local function RetryRepair()
+    if pendingInspectGUID ~= requestedGUID or not pendingInspectRetrying then return end
+    attempts = attempts + 1
+
+    local unit = FindUnitByGUID(requestedGUID)
+    local repair = unit and SafeNumber(GetInspectRepairPercent(unit)) or nil
+    if repair then
+      local data = SafeTableGet(TED.InspectCache, requestedGUID)
+      if type(data) == "table" then
+        data.repairPercent = repair
+      else
+        SetCachedInspectData(requestedGUID, { repairPercent = repair })
+      end
+      RefreshTooltip()
+      Finish()
+    elseif not unit or attempts >= REPAIR_RETRY_MAX then
+      Finish()
+    else
+      C_Timer.After(REPAIR_RETRY_INTERVAL, RetryRepair)
+    end
+  end
+
+  C_Timer.After(REPAIR_RETRY_INTERVAL, RetryRepair)
 end)
 
 f:SetScript("OnEvent", function(_, event, arg1)

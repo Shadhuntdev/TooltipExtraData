@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog,
 and this project follows Semantic Versioning.
 
+## [Unreleased]
+
+## [1.7.2] - 2026-12-15
+
+### Fixed
+- Player info (spec, ilvl, repair) sometimes never showed when hovering a player, especially on party/raid frames. If an inspect request got no answer (player out of range, or another addon replaced the request), the inspect queue stayed blocked until `/reload`. Requests now time out after 4 seconds.
+- Inspect results from Blizzard or other addons (e.g. damage meters that inspect the group) are no longer taken as ours, which could clear our pending request or store data under the wrong player.
+- If the mouse moved to another player before the inspect answered, that player's tooltip could get the previous player's data. Data is now read and cached by the GUID that was actually inspected.
+- Repair percentage on inspected players sometimes did not show: the item tooltips were often not loaded yet when the inspect answered, and the result without repair stayed cached for 10 minutes. The addon now retries reading durability for up to 2 seconds, and a cached result without repair expires after 30 seconds.
+- Repair percentage could be wrong in Retail: lines like "Upgrade Level: Hero 6/6" were read as durability. Durability is now matched with the game's localized durability text.
+- Your own repair percentage is now read directly from your equipment (instant, no tooltip parsing).
+
 ## [1.7.1] - 2026-12-04
 
 ### Changed
@@ -130,7 +142,7 @@ and this project follows Semantic Versioning.
 - Optimized inspect queue processing to minimize unnecessary API calls.
 
 ### Stability
-- Improved compatibility with Retail security restrictions related to Ã¢â‚¬Å“secretÃ¢â‚¬Â values.
+- Improved compatibility with Retail security restrictions related to ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œsecretÃƒÂ¢Ã¢â€šÂ¬Ã‚Â values.
 - Hardened tooltip update behavior during rapid mouseover changes.
 - Improved consistency of player info display across delayed inspect callbacks and tooltip refreshes.
 
