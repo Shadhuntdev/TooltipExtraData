@@ -2169,6 +2169,164 @@ local function hookNoteShortcut()
 end
 
 -- =========================
+-- Changelog window
+-- =========================
+-- Shown once per addon update (version from the TOC). The bottom checkbox stores the
+-- current version in TooltipExtraDataDB.changelogSeenVersion, which hides the window
+-- until the next update. The content comes from Data/Changelog.lua (generated).
+local GetAddOnMetadataAPI = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+local changelogFrame
+local isExistingInstall = false
+
+local function GetAddonVersion()
+  local ok, version = SafeCall(GetAddOnMetadataAPI, addonName, "Version")
+  if ok and type(version) == "string" and version ~= "" and not IsSecret(version) then
+    return version
+  end
+  return nil
+end
+
+local function ChangelogHidden()
+  local version = GetAddonVersion()
+  return version ~= nil and TooltipExtraDataDB.changelogSeenVersion == version
+end
+
+local function SetChangelogHidden(hidden)
+  if hidden then
+    TooltipExtraDataDB.changelogSeenVersion = GetAddonVersion()
+  else
+    TooltipExtraDataDB.changelogSeenVersion = nil
+  end
+end
+
+local function BuildChangelogContent(content, width)
+  local y = -4
+  local function AddText(text, fontObject, indent, spacing)
+    local fs = content:CreateFontString(nil, "ARTWORK", fontObject)
+    fs:SetPoint("TOPLEFT", content, "TOPLEFT", indent, y)
+    fs:SetWidth(width - indent)
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(true)
+    fs:SetText(text)
+    y = y - (fs:GetStringHeight() or 12) - (spacing or 4)
+    return fs
+  end
+
+  local entries = type(TED.Changelog) == "table" and TED.Changelog or {}
+  if #entries == 0 then
+    AddText("No changelog available.", "GameFontHighlight", 4)
+  end
+
+  for index, entry in ipairs(entries) do
+    if index > 1 then
+      y = y - 10
+    end
+    local header = "Version " .. tostring(entry.version)
+    if entry.date and entry.date ~= "" then
+      header = header .. "  " .. Gray("(" .. entry.date .. ")")
+    end
+    AddText(header, index == 1 and "GameFontNormalLarge" or "GameFontNormal", 4, 6)
+
+    for _, section in ipairs(entry.sections or {}) do
+      AddText(section.title, "GameFontNormalSmall", 10, 3)
+      for _, item in ipairs(section.items or {}) do
+        local bullet = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        bullet:SetPoint("TOPLEFT", content, "TOPLEFT", 16, y)
+        bullet:SetText("-")
+        AddText(item, "GameFontHighlightSmall", 26, 4)
+      end
+    end
+  end
+
+  content:SetHeight(math.max(1, -y + 8))
+end
+
+local function CreateChangelogFrame()
+  local frame = CreateFrame("Frame", "TooltipExtraDataChangelog", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  frame:SetSize(540, 440)
+  frame:SetPoint("CENTER")
+  frame:SetFrameStrata("DIALOG")
+  frame:SetToplevel(true)
+  frame:SetClampedToScreen(true)
+  frame:EnableMouse(true)
+  frame:SetMovable(true)
+  frame:RegisterForDrag("LeftButton")
+  frame:SetScript("OnDragStart", frame.StartMoving)
+  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+  if frame.SetBackdrop then
+    frame:SetBackdrop({
+      bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+      edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+      tile = true, tileSize = 32, edgeSize = 32,
+      insets = { left = 11, right = 12, top = 12, bottom = 11 },
+    })
+  end
+  frame:Hide()
+
+  local title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+  title:SetPoint("TOP", 0, -20)
+  frame.title = title
+
+  local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
+  close:SetPoint("TOPRIGHT", -6, -6)
+
+  local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 22, -50)
+  scroll:SetPoint("BOTTOMRIGHT", -40, 54)
+
+  local content = CreateFrame("Frame", nil, scroll)
+  content:SetSize(470, 1)
+  scroll:SetScrollChild(content)
+  BuildChangelogContent(content, 470)
+
+  local hideCB = CreateFrame("CheckButton", nil, frame, "ChatConfigCheckButtonTemplate")
+  hideCB:SetPoint("BOTTOMLEFT", 20, 18)
+  hideCB.Text:SetText("Don't show again until the next update")
+  hideCB:SetScript("OnClick", function(self)
+    SetChangelogHidden(self:GetChecked() and true or false)
+  end)
+  frame.hideCB = hideCB
+
+  local okButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  okButton:SetSize(96, 22)
+  okButton:SetPoint("BOTTOMRIGHT", -20, 18)
+  okButton:SetText("Close")
+  okButton:SetScript("OnClick", function() frame:Hide() end)
+
+  if type(UISpecialFrames) == "table" then
+    table.insert(UISpecialFrames, "TooltipExtraDataChangelog")
+  end
+
+  return frame
+end
+
+local function ShowChangelog()
+  changelogFrame = changelogFrame or CreateChangelogFrame()
+  local version = GetAddonVersion()
+  changelogFrame.title:SetText("TooltipExtraData" .. (version and (" " .. version) or "") .. " - What's new")
+  changelogFrame.hideCB:SetChecked(ChangelogHidden())
+  changelogFrame:Show()
+  changelogFrame:Raise()
+end
+TED.ShowChangelog = ShowChangelog
+
+local function MaybeShowChangelogOnLogin()
+  local version = GetAddonVersion()
+  if not version then return end
+
+  -- New install: nothing to announce, start counting from this version.
+  if not isExistingInstall then
+    TooltipExtraDataDB.changelogSeenVersion = version
+    return
+  end
+
+  if ChangelogHidden() then return end
+  if type(TED.Changelog) ~= "table" or #TED.Changelog == 0 then return end
+
+  C_Timer.After(3, ShowChangelog)
+end
+
+-- =========================
 -- Init (Retail-safe)
 -- =========================
 local f = CreateFrame("Frame")
@@ -2284,11 +2442,14 @@ f:SetScript("OnEvent", function(_, event, arg1)
     if type(TooltipExtraDataDB) ~= "table" then
       TooltipExtraDataDB = {}
     end
+    -- Saved settings from an earlier version mean this is an update, not a new install.
+    isExistingInstall = next(TooltipExtraDataDB) ~= nil
     CopyDefaults(TooltipExtraDataDB, defaults)
   end
 
   if event == "PLAYER_LOGIN" then
     StartInspectTicker()
+    MaybeShowChangelogOnLogin()
 
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
       TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
@@ -2446,6 +2607,9 @@ SlashCmdList.TOOLTIPEXTRADATA = function(msg)
       print("/ted proficons bottom | title | small | medium | large | all | learned | manual")
     end
 
+  elseif msg == "changelog" or msg == "news" then
+    ShowChangelog()
+
   elseif msg == "notes" then
     TooltipExtraDataDB.modules.notes = not TooltipExtraDataDB.modules.notes
     print("TooltipExtraData: notes = " .. tostring(TooltipExtraDataDB.modules.notes))
@@ -2495,6 +2659,7 @@ SlashCmdList.TOOLTIPEXTRADATA = function(msg)
   else
     print("TooltipExtraData commands:")
     print("/ted on | off")
+    print("/ted changelog  (show the changelog window)")
     print("/ted stack | itemid | spellid | iconid | playerinfo | playerself | proficons | notes  (toggle)")
     print("/ted proficons bottom | title  (position)")
     print("/ted proficons small | medium | large  (icon size)")
@@ -2710,6 +2875,12 @@ panel:SetScript("OnShow", function(self)
   local sub = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
   sub:SetText("Toggle what data is shown in tooltips.")
+
+  local changelogButton = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+  changelogButton:SetSize(130, 22)
+  changelogButton:SetPoint("LEFT", title, "RIGHT", 16, 0)
+  changelogButton:SetText("Show Changelog")
+  changelogButton:SetScript("OnClick", ShowChangelog)
 
   local enabledCB = CreateCheck(
     content,

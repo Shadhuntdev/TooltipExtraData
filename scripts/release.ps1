@@ -236,12 +236,17 @@ $newToc = [regex]::Replace($toc, "(?m)^## Version:\s*.+$", "## Version: $Version
 [System.IO.File]::WriteAllText($resolvedChangelogPath, $newChangelog, [System.Text.UTF8Encoding]::new($false))
 [System.IO.File]::WriteAllText($resolvedTocPath, $newToc, [System.Text.UTF8Encoding]::new($false))
 
+# Datos de la ventana de changelog del juego (Data/Changelog.lua), generados desde CHANGELOG.md.
+$changelogDataPath = "Data/Changelog.lua"
+& (Join-Path $PSScriptRoot "build-changelog.ps1") -ChangelogPath $resolvedChangelogPath -OutputPath (Resolve-ProjectPath -Path $changelogDataPath)
+
 Write-Host "Release preparada: $Version ($date)"
 Write-Host "Actualizados:"
 Write-Host "- $ChangelogPath"
 Write-Host "- $TocPath"
+Write-Host "- $changelogDataPath"
 
 if (-not $NoDiff) {
     Write-Host ""
-    git diff -- $ChangelogPath $TocPath
+    git diff -- $ChangelogPath $TocPath $changelogDataPath
 }

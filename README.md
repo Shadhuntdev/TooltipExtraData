@@ -10,6 +10,7 @@ Available from [Curseforge](https://www.curseforge.com/wow/addons/tooltipextrada
 *   shows Player Ilvl
 *   shows icons of the professions that use the item as a reagent in some recipe
 *   shows your own short notes at the end of item tooltips
+*   shows a changelog window after each update (can be hidden until the next update)
 
 Supports Retail (Midnight) and WoW Forever
 
@@ -28,6 +29,7 @@ Press **Ctrl + Alt + Right click** on any item that shows a tooltip to add, edit
 ## Commands
 
 *   `/ted on | off` enables or disables the addon
+*   `/ted changelog` shows the changelog window
 *   `/ted stack | itemid | spellid | iconid | playerinfo | playerself | proficons | notes` toggles each feature
 *   `/ted notekey ctrl-alt-right` sets the item note shortcut (any of `ctrl`, `alt`, `shift` plus `left`, `right` or `middle`)
 *   `/ted proficons bottom | title` sets the profession icon position
@@ -39,7 +41,7 @@ Press **Ctrl + Alt + Right click** on any item that shows a tooltip to add, edit
 
 Releases are packaged and uploaded to CurseForge by the [BigWigs packager](https://github.com/BigWigsMods/packager) GitHub Action (`.github/workflows/release.yml`).
 
-1.  Run `scripts/release.ps1 -Version X.Y.Z` to move `[Unreleased]` in `CHANGELOG.md` to the new version and update `## Version` in the TOC.
+1.  Run `scripts/release.ps1 -Version X.Y.Z` to move `[Unreleased]` in `CHANGELOG.md` to the new version, update `## Version` in the TOC and regenerate `Data/Changelog.lua` (the in-game changelog window, built by `scripts/build-changelog.ps1`).
 2.  Commit and push to `main`.
 3.  Push a tag: `git tag vX.Y.Z` and `git push origin vX.Y.Z`.
 

@@ -7,6 +7,16 @@ and this project follows Semantic Versioning.
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-18
+
+### Fixed
+- Version 1.9.0 was published by mistake with the files of 1.8.0 (no changelog window). This version contains the 1.9.0 changes below.
+
+### Added
+- Changelog window: after each addon update, a window shows what changed in the latest versions. Check **Don't show again until the next update** at the bottom to stop it from opening on every login until the next version.
+- `/ted changelog` and a **Show Changelog** button in the options panel open the window at any time.
+- `scripts/build-changelog.ps1` generates the window content (`Data/Changelog.lua`) from `CHANGELOG.md`; `scripts/release.ps1` runs it on each release.
+
 ## [1.8.0] - 2026-12-17
 
 ### Added
@@ -149,7 +159,7 @@ and this project follows Semantic Versioning.
 - Optimized inspect queue processing to minimize unnecessary API calls.
 
 ### Stability
-- Improved compatibility with Retail security restrictions related to ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“secretÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â values.
+- Improved compatibility with Retail security restrictions related to ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œsecretÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â values.
 - Hardened tooltip update behavior during rapid mouseover changes.
 - Improved consistency of player info display across delayed inspect callbacks and tooltip refreshes.
 
