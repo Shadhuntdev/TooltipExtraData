@@ -7,6 +7,13 @@ and this project follows Semantic Versioning.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-17
+
+### Added
+- Item notes: short personal notes (up to 120 characters) shown at the end of the item tooltip. Press **Ctrl + Alt + Right click** on any item that shows a tooltip (bags, bank, action bars, loot, vendors, chat links...) to add, edit or remove its note. Notes are saved per ItemID in `TooltipExtraDataDB`.
+- "Item Notes" section in the options panel: toggle notes, note color swatch, and the shortcut (Ctrl / Alt / Shift modifiers and left, right or middle mouse button; at least one modifier is required).
+- `/ted notes` toggles the notes, `/ted notekey ctrl-alt-right` sets the shortcut and `/ted color note <RRGGBB>` sets the note color.
+
 ## [1.7.2] - 2026-12-15
 
 ### Fixed
@@ -142,7 +149,7 @@ and this project follows Semantic Versioning.
 - Optimized inspect queue processing to minimize unnecessary API calls.
 
 ### Stability
-- Improved compatibility with Retail security restrictions related to ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œsecretÃƒÂ¢Ã¢â€šÂ¬Ã‚Â values.
+- Improved compatibility with Retail security restrictions related to ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“secretÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â values.
 - Hardened tooltip update behavior during rapid mouseover changes.
 - Improved consistency of player info display across delayed inspect callbacks and tooltip refreshes.
 

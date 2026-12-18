@@ -22,6 +22,7 @@ local defaults = {
     playerinfo = true,  -- target player's spec, average item level, and repair percentage via inspect
     playerself = true,  -- own player's spec/item level/repair shown on your own tooltip
     proficons  = true,  -- icons of the professions that use the item as a reagent
+    notes      = true,  -- short user notes at the end of item tooltips
   },
 
   -- Color of the shown values (hex RRGGBB), set with the color swatches or /ted color
@@ -31,7 +32,19 @@ local defaults = {
     spellid = "ffffff",
     iconid  = "ffffff",
     repair  = "808080", -- repair percentage on player tooltips
+    note    = "66ccff", -- item note text
   },
+
+  -- Mouse shortcut that opens the note editor over an item tooltip
+  noteBinding = {
+    ctrl   = true,
+    alt    = true,
+    shift  = false,
+    button = "RightButton", -- "LeftButton" | "RightButton" | "MiddleButton"
+  },
+
+  -- Item notes, keyed by ItemID: [itemID] = "text"
+  itemNotes = {},
 
   professionIcons = {
     position = "bottom", -- "bottom" (end of tooltip) | "title" (below the item name)
@@ -1072,6 +1085,104 @@ function TED.Modules.ProfessionIcons(tooltip, itemId)
   markAdded(tooltip, "proficons", itemId)
 end
 
+-- ---- Item notes
+local NOTE_MAX_LENGTH = 120
+local NOTE_MODIFIERS = { "ctrl", "alt", "shift" }
+local NOTE_MODIFIER_NAMES = { ctrl = "Ctrl", alt = "Alt", shift = "Shift" }
+local NOTE_BUTTON_NAMES = {
+  LeftButton   = "Left click",
+  RightButton  = "Right click",
+  MiddleButton = "Middle click",
+}
+
+local function GetItemNote(itemId)
+  itemId = tonumber(itemId)
+  local notes = TooltipExtraDataDB and TooltipExtraDataDB.itemNotes
+  if not itemId or type(notes) ~= "table" then return nil end
+
+  local note = notes[itemId]
+  if type(note) == "string" and note ~= "" then
+    return note
+  end
+  return nil
+end
+
+-- One line of plain text: no line breaks and no "|" escape sequences (colors, links, textures).
+local function SanitizeNote(text)
+  if type(text) ~= "string" or IsSecret(text) then return nil end
+  text = text:gsub("[\r\n]+", " "):gsub("|", "")
+  text = text:match("^%s*(.-)%s*$")
+  if text == "" then return nil end
+  return text
+end
+
+local function SetItemNote(itemId, text)
+  itemId = tonumber(itemId)
+  if not itemId then return nil end
+
+  TooltipExtraDataDB.itemNotes = TooltipExtraDataDB.itemNotes or {}
+  local note = SanitizeNote(text)
+  TooltipExtraDataDB.itemNotes[itemId] = note
+  return note
+end
+
+local function GetNoteBinding()
+  local binding = TooltipExtraDataDB and TooltipExtraDataDB.noteBinding
+  if type(binding) ~= "table" or not NOTE_BUTTON_NAMES[binding.button] then
+    return defaults.noteBinding
+  end
+  return binding
+end
+
+local function DescribeNoteBinding()
+  local binding = GetNoteBinding()
+  local parts = {}
+  for _, key in ipairs(NOTE_MODIFIERS) do
+    if binding[key] then
+      parts[#parts + 1] = NOTE_MODIFIER_NAMES[key]
+    end
+  end
+  parts[#parts + 1] = NOTE_BUTTON_NAMES[binding.button]
+  return table.concat(parts, " + ")
+end
+
+-- The pressed button and modifiers must match the shortcut exactly.
+local function NoteBindingMatches(button)
+  local binding = GetNoteBinding()
+  if button ~= binding.button then return false end
+
+  local pressed = {
+    ctrl  = IsControlKeyDown and IsControlKeyDown() and true or false,
+    alt   = IsAltKeyDown and IsAltKeyDown() and true or false,
+    shift = IsShiftKeyDown and IsShiftKeyDown() and true or false,
+  }
+  local anyModifier = false
+  for _, key in ipairs(NOTE_MODIFIERS) do
+    if pressed[key] ~= (binding[key] and true or false) then
+      return false
+    end
+    anyModifier = anyModifier or pressed[key]
+  end
+  -- Never react to a plain click.
+  return anyModifier
+end
+
+function TED.Modules.Note(tooltip, itemId)
+  if not ModuleOn("notes") then return end
+  if not tooltip or not itemId then return end
+
+  itemId = tonumber(itemId)
+  if not itemId then return end
+
+  if wasAdded(tooltip, "note", itemId) then return end
+
+  local note = GetItemNote(itemId)
+  if not note then return end
+
+  addSingleLine(tooltip, Gray("Note: ") .. ColorByKey("note", note))
+  markAdded(tooltip, "note", itemId)
+end
+
 -- Tooltip line scanning intentionally disabled for player info to avoid secret string comparisons.
 
 -- ---- PlayerInfo module
@@ -1138,6 +1249,7 @@ local function ApplyItemModules(tooltip, itemId, count)
   end
 
   TED.Modules.ProfessionIcons(tooltip, itemId)
+  TED.Modules.Note(tooltip, itemId)
 end
 
 local function ApplySpellModules(tooltip, spellId)
@@ -1856,6 +1968,207 @@ local function hookItemKeyTooltips()
 end
 
 -- =========================
+-- Item note editor
+-- =========================
+local noteEditor
+
+local function CreateNoteEditor()
+  local frame = CreateFrame("Frame", "TooltipExtraDataNoteEditor", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  frame:SetSize(360, 132)
+  frame:SetPoint("CENTER", 0, 160)
+  frame:SetFrameStrata("DIALOG")
+  frame:SetToplevel(true)
+  frame:SetClampedToScreen(true)
+  frame:EnableMouse(true)
+  frame:SetMovable(true)
+  frame:RegisterForDrag("LeftButton")
+  frame:SetScript("OnDragStart", frame.StartMoving)
+  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+  if frame.SetBackdrop then
+    frame:SetBackdrop({
+      bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+      edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+      tile = true, tileSize = 32, edgeSize = 32,
+      insets = { left = 11, right = 12, top = 12, bottom = 11 },
+    })
+  end
+  frame:Hide()
+
+  local title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+  title:SetPoint("TOP", 0, -18)
+  title:SetText("Item note")
+
+  local itemText = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  itemText:SetPoint("TOP", title, "BOTTOM", 0, -8)
+  itemText:SetWidth(320)
+  itemText:SetWordWrap(false)
+  frame.itemText = itemText
+
+  local editBox = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+  editBox:SetSize(300, 20)
+  editBox:SetPoint("TOP", itemText, "BOTTOM", 0, -10)
+  editBox:SetAutoFocus(false)
+  editBox:SetMaxLetters(NOTE_MAX_LENGTH)
+  frame.editBox = editBox
+
+  local function Save()
+    local itemId = frame.itemId
+    if itemId then
+      local note = SetItemNote(itemId, editBox:GetText())
+      if note then
+        print("TooltipExtraData: note saved for " .. (frame.itemLabel or ("item " .. itemId)) .. ".")
+      else
+        print("TooltipExtraData: note removed for " .. (frame.itemLabel or ("item " .. itemId)) .. ".")
+      end
+    end
+    frame:Hide()
+  end
+
+  local function Delete()
+    local itemId = frame.itemId
+    if itemId and GetItemNote(itemId) then
+      SetItemNote(itemId, nil)
+      print("TooltipExtraData: note removed for " .. (frame.itemLabel or ("item " .. itemId)) .. ".")
+    end
+    frame:Hide()
+  end
+
+  local function CreateButton(text, onClick)
+    local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    button:SetSize(96, 22)
+    button:SetText(text)
+    button:SetScript("OnClick", onClick)
+    return button
+  end
+
+  local saveButton = CreateButton("Save", Save)
+  saveButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOM", -52, 18)
+  local deleteButton = CreateButton("Delete", Delete)
+  deleteButton:SetPoint("LEFT", saveButton, "RIGHT", 8, 0)
+  local cancelButton = CreateButton("Cancel", function() frame:Hide() end)
+  cancelButton:SetPoint("LEFT", deleteButton, "RIGHT", 8, 0)
+  frame.deleteButton = deleteButton
+
+  editBox:SetScript("OnEnterPressed", Save)
+  editBox:SetScript("OnEscapePressed", function() frame:Hide() end)
+  frame:SetScript("OnHide", function()
+    editBox:ClearFocus()
+    frame.itemId = nil
+    frame.itemLabel = nil
+  end)
+
+  -- Escape also closes the editor when the edit box has no focus.
+  if type(UISpecialFrames) == "table" then
+    table.insert(UISpecialFrames, "TooltipExtraDataNoteEditor")
+  end
+
+  return frame
+end
+
+local function OpenNoteEditor(itemId, link)
+  itemId = tonumber(itemId)
+  if not itemId then return end
+
+  noteEditor = noteEditor or CreateNoteEditor()
+
+  local label = (type(link) == "string" and not IsSecret(link)) and link or ("ItemID " .. itemId)
+  local okIcon, icon = pcall(function()
+    return GetItemIconByID and GetItemIconByID(itemId)
+  end)
+  icon = okIcon and SafeNumber(icon) or nil
+
+  noteEditor.itemId = itemId
+  noteEditor.itemLabel = label
+  noteEditor.itemText:SetText((icon and ("|T" .. icon .. ":16:16|t ") or "") .. label)
+
+  local note = GetItemNote(itemId)
+  noteEditor.editBox:SetText(note or "")
+  noteEditor.deleteButton:SetEnabled(note ~= nil)
+
+  noteEditor:Show()
+  noteEditor:Raise()
+  noteEditor.editBox:SetFocus()
+  noteEditor.editBox:HighlightText()
+end
+TED.OpenNoteEditor = OpenNoteEditor
+
+-- Item shown by a tooltip, read only through GetItem (no font string scanning).
+local function GetTooltipItem(tooltip)
+  if not tooltip or not tooltip.GetItem then return nil end
+
+  local okShown, shown = SafeCall(tooltip.IsShown, tooltip)
+  if not okShown or not shown then return nil end
+
+  local ok, _, link = SafeCall(tooltip.GetItem, tooltip)
+  if not ok or not link or IsSecret(link) then return nil end
+
+  local okId, itemId = pcall(GetItemIDFromLink, link)
+  if okId and itemId then
+    return itemId, link
+  end
+  return nil
+end
+
+local lastNoteShortcut = 0
+
+-- Opens the editor for the item under the mouse when the note shortcut is pressed.
+-- The item comes from the visible item tooltip, so it works on bags, bank, action bars,
+-- loot, vendors, chat links and any other frame that shows an item tooltip.
+local function OnNoteShortcut(button, link)
+  if not Enabled() or not ModuleOn("notes") then return end
+  if not NoteBindingMatches(button) then return end
+
+  local now = GetTime and GetTime() or time()
+  if now - lastNoteShortcut < 0.3 then return end
+
+  local itemId
+  if link then
+    local okId, id = pcall(GetItemIDFromLink, link)
+    itemId = okId and id or nil
+  end
+
+  if not itemId then
+    itemId, link = GetTooltipItem(GameTooltip)
+  end
+
+  if not itemId and ItemRefTooltip then
+    local okOver, over = SafeCall(ItemRefTooltip.IsMouseOver, ItemRefTooltip)
+    if okOver and over then
+      itemId, link = GetTooltipItem(ItemRefTooltip)
+    end
+  end
+
+  if not itemId then return end
+
+  lastNoteShortcut = now
+  OpenNoteEditor(itemId, link)
+end
+
+local noteShortcutFrame = CreateFrame("Frame")
+
+local function hookNoteShortcut()
+  -- GLOBAL_MOUSE_DOWN sees every click without touching secure buttons.
+  local ok = pcall(noteShortcutFrame.RegisterEvent, noteShortcutFrame, "GLOBAL_MOUSE_DOWN")
+  if ok then
+    noteShortcutFrame:SetScript("OnEvent", function(_, event, button)
+      if event == "GLOBAL_MOUSE_DOWN" then
+        OnNoteShortcut(button)
+      end
+    end)
+    return
+  end
+
+  -- Fallback for clients without GLOBAL_MOUSE_DOWN: modified clicks on items
+  -- (bags, bank, loot, vendors, chat links) go through HandleModifiedItemClick.
+  if type(HandleModifiedItemClick) == "function" and GetMouseButtonClicked then
+    hooksecurefunc("HandleModifiedItemClick", function(link)
+      if type(link) ~= "string" or IsSecret(link) then return end
+      OnNoteShortcut(GetMouseButtonClicked(), link)
+    end)
+  end
+end
+
+-- =========================
 -- Init (Retail-safe)
 -- =========================
 local f = CreateFrame("Frame")
@@ -2008,6 +2321,7 @@ f:SetScript("OnEvent", function(_, event, arg1)
     hookMerchants()
     hookAuctionHouse()
     hookItemKeyTooltips()
+    hookNoteShortcut()
 
     SafeHookScript(GameTooltip, "OnTooltipSetItem", function(self)
       ApplyContextStackFromOwner(self)
@@ -2132,6 +2446,36 @@ SlashCmdList.TOOLTIPEXTRADATA = function(msg)
       print("/ted proficons bottom | title | small | medium | large | all | learned | manual")
     end
 
+  elseif msg == "notes" then
+    TooltipExtraDataDB.modules.notes = not TooltipExtraDataDB.modules.notes
+    print("TooltipExtraData: notes = " .. tostring(TooltipExtraDataDB.modules.notes))
+
+  elseif msg == "notekey" or msg:match("^notekey ") then
+    local arg = msg:match("^notekey%s+(.-)%s*$")
+    local binding = { ctrl = false, alt = false, shift = false }
+    local valid = arg and arg ~= ""
+    local buttons = { left = "LeftButton", right = "RightButton", middle = "MiddleButton" }
+
+    if valid then
+      for token in arg:gmatch("[^%s%-%+]+") do
+        if token == "ctrl" or token == "alt" or token == "shift" then
+          binding[token] = true
+        elseif buttons[token] and not binding.button then
+          binding.button = buttons[token]
+        else
+          valid = false
+        end
+      end
+    end
+
+    if valid and binding.button and (binding.ctrl or binding.alt or binding.shift) then
+      TooltipExtraDataDB.noteBinding = binding
+      print("TooltipExtraData: note shortcut = " .. DescribeNoteBinding())
+    else
+      print("/ted notekey <ctrl|alt|shift>-...-<left|right|middle>  (e.g. ctrl-alt-right; at least one modifier)")
+      print("TooltipExtraData: note shortcut = " .. DescribeNoteBinding())
+    end
+
   elseif msg == "color" or msg:match("^color ") then
     local target, hex = msg:match("^color%s+(%S+)%s*(%S*)%s*$")
     local colors = TooltipExtraDataDB.colors
@@ -2145,17 +2489,18 @@ SlashCmdList.TOOLTIPEXTRADATA = function(msg)
       colors[target] = NormalizeHex(hex)
       print("TooltipExtraData: " .. target .. " color = |cff" .. colors[target] .. colors[target] .. "|r")
     else
-      print("/ted color stack | itemid | spellid | iconid | repair <RRGGBB>   or   /ted color reset")
+      print("/ted color stack | itemid | spellid | iconid | repair | note <RRGGBB>   or   /ted color reset")
     end
 
   else
     print("TooltipExtraData commands:")
     print("/ted on | off")
-    print("/ted stack | itemid | spellid | iconid | playerinfo | playerself | proficons  (toggle)")
+    print("/ted stack | itemid | spellid | iconid | playerinfo | playerself | proficons | notes  (toggle)")
     print("/ted proficons bottom | title  (position)")
     print("/ted proficons small | medium | large  (icon size)")
     print("/ted proficons all | learned | manual  (profession filter)")
-    print("/ted color stack | itemid | spellid | iconid | repair <RRGGBB>  (value color), /ted color reset")
+    print("/ted notekey ctrl-alt-right  (item note shortcut: " .. DescribeNoteBinding() .. " on an item)")
+    print("/ted color stack | itemid | spellid | iconid | repair | note <RRGGBB>  (value color), /ted color reset")
   end
 end
 
@@ -2558,8 +2903,89 @@ panel:SetScript("OnShow", function(self)
   filterGroup:Refresh()
   table.insert(self._checks, filterGroup)
 
+  -- ---- Item notes
+  local notesHeader = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+  notesHeader:SetPoint("TOPLEFT", lastProfessionCheck, "BOTTOMLEFT", 2, -20)
+  notesHeader:SetText("Item Notes")
+
+  local notesCB = CreateCheck(
+    content,
+    "Show Item Notes",
+    "Shows your note at the end of the item tooltip. Use the shortcut below on an item to add, edit or remove its note.",
+    function() return TooltipExtraDataDB.modules.notes end,
+    function(v) TooltipExtraDataDB.modules.notes = v end
+  )
+  notesCB:SetPoint("TOPLEFT", notesHeader, "BOTTOMLEFT", -2, -8)
+  table.insert(self._checks, notesCB)
+
+  local noteSwatch = CreateColorSwatch(content, "note", "Note color")
+  noteSwatch:SetPoint("LEFT", notesCB, "LEFT", SWATCH_OFFSET, 0)
+  table.insert(self._checks, noteSwatch)
+
+  local shortcutHeader = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+  shortcutHeader:SetPoint("TOPLEFT", notesCB, "BOTTOMLEFT", 6, -10)
+  shortcutHeader:SetText("Note Shortcut")
+
+  local shortcutText = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  shortcutText:SetPoint("LEFT", shortcutHeader, "RIGHT", 10, 0)
+  local shortcutLabel = {}
+  function shortcutLabel:Refresh()
+    shortcutText:SetText(DescribeNoteBinding() .. " on an item")
+  end
+  shortcutLabel:Refresh()
+  table.insert(self._checks, shortcutLabel)
+
+  -- At least one modifier must stay selected, so a plain click never opens the editor.
+  local modifierChecks = {}
+  for i, key in ipairs(NOTE_MODIFIERS) do
+    local cb = CreateCheck(
+      content,
+      NOTE_MODIFIER_NAMES[key],
+      nil,
+      function() return TooltipExtraDataDB.noteBinding[key] end,
+      function(v)
+        local binding = TooltipExtraDataDB.noteBinding
+        if not v then
+          local others = false
+          for _, other in ipairs(NOTE_MODIFIERS) do
+            if other ~= key and binding[other] then
+              others = true
+            end
+          end
+          if not others then
+            print("TooltipExtraData: the note shortcut needs at least one modifier key.")
+            return
+          end
+        end
+        binding[key] = v
+        shortcutLabel:Refresh()
+      end
+    )
+    cb:SetPoint("TOPLEFT", shortcutHeader, "BOTTOMLEFT", -4 + (i - 1) * 110, -6)
+    modifierChecks[i] = cb
+    table.insert(self._checks, cb)
+  end
+
+  local buttonGroup = CreateRadioGroup(
+    content,
+    "Mouse Button",
+    {
+      { value = "LeftButton",   text = "Left" },
+      { value = "RightButton",  text = "Right" },
+      { value = "MiddleButton", text = "Middle" },
+    },
+    function() return TooltipExtraDataDB.noteBinding.button end,
+    function(v)
+      TooltipExtraDataDB.noteBinding.button = v
+      shortcutLabel:Refresh()
+    end,
+    3
+  )
+  buttonGroup:SetPoint("TOPLEFT", modifierChecks[1], "BOTTOMLEFT", 4, -10)
+  table.insert(self._checks, buttonGroup)
+
   local hint = content:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-  hint:SetPoint("TOPLEFT", lastProfessionCheck, "BOTTOMLEFT", 2, -14)
+  hint:SetPoint("TOPLEFT", buttonGroup, "BOTTOMLEFT", -4, -14)
   hint:SetText("Tip: Use /ted for quick toggles. /reload refreshes existing tooltips.")
 
   -- Size the scroll child to its content once the layout has been resolved.

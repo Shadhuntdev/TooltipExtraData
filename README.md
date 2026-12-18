@@ -9,6 +9,7 @@ Available from [Curseforge](https://www.curseforge.com/wow/addons/tooltipextrada
 *   shows IconID (texture FileID) below ItemID/SpellID
 *   shows Player Ilvl
 *   shows icons of the professions that use the item as a reagent in some recipe
+*   shows your own short notes at the end of item tooltips
 
 Supports Retail (Midnight) and WoW Forever
 
@@ -20,14 +21,19 @@ Item tooltips show the icons of the professions that use the item as a reagent. 
 *   **Icon size:** small, medium (default) or large
 *   **Professions:** all (default), learned only, or a manual selection
 
+## Item notes
+
+Press **Ctrl + Alt + Right click** on any item that shows a tooltip to add, edit or remove a short note (up to 120 characters). The note is shown at the end of the item tooltip for every copy of that item. The shortcut (modifiers and mouse button) and the note color can be changed in the options panel or with `/ted notekey` and `/ted color note`.
+
 ## Commands
 
 *   `/ted on | off` enables or disables the addon
-*   `/ted stack | itemid | spellid | iconid | playerinfo | playerself | proficons` toggles each feature
+*   `/ted stack | itemid | spellid | iconid | playerinfo | playerself | proficons | notes` toggles each feature
+*   `/ted notekey ctrl-alt-right` sets the item note shortcut (any of `ctrl`, `alt`, `shift` plus `left`, `right` or `middle`)
 *   `/ted proficons bottom | title` sets the profession icon position
 *   `/ted proficons small | medium | large` sets the profession icon size
 *   `/ted proficons all | learned | manual` sets the profession filter
-*   `/ted color stack | itemid | spellid | iconid | repair <RRGGBB>` sets the color of a value (also available as color swatches in the options panel); `/ted color reset` restores the defaults
+*   `/ted color stack | itemid | spellid | iconid | repair | note <RRGGBB>` sets the color of a value (also available as color swatches in the options panel); `/ted color reset` restores the defaults
 
 ## Releasing
 
