@@ -3,6 +3,18 @@ local _, TED = ...
 
 TED.Changelog = {
   {
+    version = "1.9.2",
+    date = "2026-12-18",
+    sections = {
+      {
+        title = [=[Fixed]=],
+        items = {
+          [=[The changelog window no longer lists changes to the project's maintenance scripts, only changes to the addon.]=],
+        },
+      },
+    },
+  },
+  {
     version = "1.9.1",
     date = "2026-12-18",
     sections = {
@@ -17,7 +29,6 @@ TED.Changelog = {
         items = {
           [=[Changelog window: after each addon update, a window shows what changed in the latest versions. Check |cffffffffDon't show again until the next update|r at the bottom to stop it from opening on every login until the next version.]=],
           [=[|cffffd100/ted changelog|r and a |cffffffffShow Changelog|r button in the options panel open the window at any time.]=],
-          [=[|cffffd100scripts/build-changelog.ps1|r generates the window content (|cffffd100Data/Changelog.lua|r) from |cffffd100CHANGELOG.md|r; |cffffd100scripts/release.ps1|r runs it on each release.]=],
         },
       },
     },
@@ -88,7 +99,6 @@ TED.Changelog = {
           [=[Profession icons on item tooltips: shows the icons of the professions that use the item as a reagent in some recipe (Retail and Forever).]=],
           [=[Options for profession icons: position (end of tooltip or below the item name), icon size (small, medium, large) and profession filter (all, learned only or manual selection).]=],
           [=[|cffffd100/ted proficons|r to toggle the icons, plus |cffffd100/ted proficons bottom||title|r, |cffffd100small||medium||large|r and |cffffd100all||learned||manual|r.]=],
-          [=[|cffffd100scripts/build-profession-data.ps1|r generates the reagent data from the game data tables (wago.tools).]=],
         },
       },
       {
@@ -120,31 +130,6 @@ TED.Changelog = {
         items = {
           [=[Player spec in inspect tooltips now falls back to |cffffd100C_SpecializationInfo|r when the global specialization functions are unavailable (Forever).]=],
           [=[The player's own spec lookup now ignores secret values and uses |cffffd100C_SpecializationInfo|r when the global functions are unavailable.]=],
-        },
-      },
-    },
-  },
-  {
-    version = "1.4.7",
-    date = "2026-10-24",
-    sections = {
-      {
-        title = [=[Added]=],
-        items = {
-          [=[Item macros on the action bar now show current/max stack, ItemID and IconID, the same as items placed directly on the bar.]=],
-        },
-      },
-      {
-        title = [=[Changed]=],
-        items = {
-          [=[Update interface id. Now 120105, 120107.]=],
-        },
-      },
-      {
-        title = [=[Fixed]=],
-        items = {
-          [=[Fixed "attempt to compare local 'specID' (a secret number value)" when inspecting players in restricted contexts.]=],
-          [=[Secret spec, item level and repair values returned by inspect APIs are now ignored instead of compared, preventing taint errors in player info tooltips.]=],
         },
       },
     },

@@ -41,7 +41,7 @@ Press **Ctrl + Alt + Right click** on any item that shows a tooltip to add, edit
 
 Releases are packaged and uploaded to CurseForge by the [BigWigs packager](https://github.com/BigWigsMods/packager) GitHub Action (`.github/workflows/release.yml`).
 
-1.  Run `scripts/release.ps1 -Version X.Y.Z` to move `[Unreleased]` in `CHANGELOG.md` to the new version, update `## Version` in the TOC and regenerate `Data/Changelog.lua` (the in-game changelog window, built by `scripts/build-changelog.ps1`).
+1.  Run `scripts/release.ps1 -Version X.Y.Z` to move `[Unreleased]` in `CHANGELOG.md` to the new version, update `## Version` in the TOC and regenerate `Data/Changelog.lua` (the in-game changelog window, built by `scripts/build-changelog.ps1`). End a `CHANGELOG.md` bullet with `<!-- dev -->` when it only concerns the project (scripts, build, repository): it stays in `CHANGELOG.md` but is left out of the in-game window.
 2.  Commit and push to `main`.
 3.  Push a tag: `git tag vX.Y.Z` and `git push origin vX.Y.Z`.
 

@@ -1,6 +1,6 @@
 ## Interface: 120107, 120200, 16001
 ## Title: TooltipExtraData
-## Version: 1.9.1
+## Version: 1.9.2
 ## Notes: Adds extra data to tooltips (Stack current/max, ItemID, SpellID, Player Ilvl, profession icons, item notes).
 ## Author: Shadhunt
 ## X-Curse-Project-ID: 1478491

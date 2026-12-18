@@ -11,6 +11,8 @@ param(
 # Generates Data/Changelog.lua from CHANGELOG.md (Keep a Changelog format) for the
 # in-game changelog window. [Unreleased] is skipped. Markdown is converted to WoW
 # escape codes: **bold** -> white, `code` -> gold.
+# Bullets that end with <!-- dev --> are project-only (scripts, build, repo) and are
+# left out of the window; the HTML comment stays hidden on CurseForge too.
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
@@ -29,7 +31,8 @@ function Convert-MarkdownText {
     param([string]$Text)
 
     # A literal "|" starts an escape sequence in WoW font strings.
-    $text = $Text.Replace("|", "||")
+    $text = [regex]::Replace($Text, '<!--.*?-->', '')
+    $text = $text.Replace("|", "||")
     $text = [regex]::Replace($text, '\*\*(.+?)\*\*', '|cffffffff$1|r')
     $text = [regex]::Replace($text, '`([^`]+)`', '|cffffd100$1|r')
     $text = [regex]::Replace($text, '\[([^\]]+)\]\([^)]+\)', '$1')
@@ -99,7 +102,14 @@ foreach ($line in $lines) {
 
     $itemMatch = [regex]::Match($line, '^\s*[-*]\s+(?<text>.+?)\s*$')
     if ($itemMatch.Success -and $null -ne $section) {
-        $section.Items.Add($itemMatch.Groups["text"].Value)
+        $text = $itemMatch.Groups["text"].Value
+        if ($text -match '<!--\s*dev\s*-->') {
+            # Project-only entry: skip it and any continuation lines.
+            $lastItems = $null
+            continue
+        }
+        $section.Items.Add($text)
+        $lastItems = $section.Items
         continue
     }
 
