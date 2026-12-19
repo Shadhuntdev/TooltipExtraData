@@ -7,6 +7,9 @@ and this project follows Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- Ko-fi link for donations (`https://ko-fi.com/shadhunt`) in the README and `.github/FUNDING.yml` (Sponsor button on GitHub). <!-- dev -->
+
 ## [1.9.2] - 2026-12-18
 
 ### Fixed

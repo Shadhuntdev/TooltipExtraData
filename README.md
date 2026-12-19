@@ -37,6 +37,10 @@ Press **Ctrl + Alt + Right click** on any item that shows a tooltip to add, edit
 *   `/ted proficons all | learned | manual` sets the profession filter
 *   `/ted color stack | itemid | spellid | iconid | repair | note <RRGGBB>` sets the color of a value (also available as color swatches in the options panel); `/ted color reset` restores the defaults
 
+## Support
+
+TooltipExtraData is free. If you find it useful, you can support it on [Ko-fi](https://ko-fi.com/shadhunt).
+
 ## Releasing
 
 Releases are packaged and uploaded to CurseForge by the [BigWigs packager](https://github.com/BigWigsMods/packager) GitHub Action (`.github/workflows/release.yml`).
