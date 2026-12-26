@@ -31,7 +31,9 @@ local function Tooltip(name)
   function tip:Refresh()
     self.lines, self.stack = {}, nil
     self:Fire("OnTooltipCleared")
-    PostItem(self, { id = 100 })
+    self.info = self.info or {}
+    self.info.tooltipData = { id = 100 }
+    PostItem(self, self.info.tooltipData)
   end
   for method, getter in pairs({ SetBagItem = "GetBagItem", SetMerchantItem = "GetMerchantItem",
                                 SetLootItem = "GetLootItem", SetAction = "GetAction",
@@ -70,7 +72,7 @@ local function Load(api)
   HIGHLIGHT_FONT_COLOR = setmetatable({}, anyMethod)
   GRAY_FONT_COLOR = HIGHLIGHT_FONT_COLOR
   Enum = { TooltipDataType = { Item = 1, Spell = 2 } }
-  TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) if kind == 1 then PostItem = fn end end }
+  TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) if kind == 1 then PostItem = fn else PostSpell = fn end end }
   C_Timer = { NewTicker = function() end, After = function() end }
   C_Item = {
     GetItemMaxStackSizeByID = function() return 200 end,
@@ -94,6 +96,7 @@ local function Load(api)
   UnitClass = function() return "Mage", "MAGE" end
   UnitGUID = function() return "Player-1" end
   GetTime = function() return 100 end
+  GetBuildInfo = function() return "12.1.7", "71586", "", 120107 end
   time = GetTime
   GetSpecialization = function() return 1 end
   GetSpecializationInfo = function() return 64, "Frost" end
@@ -172,8 +175,9 @@ Check("auction house without stack", Stack(tip), nil)
 Check("auction house keeps the other lines", #tip.lines, 3)
 
 -- Spec, item level y repair son independientes, para ti y para los demás.
-local function PlayerLines(isSelf, saved)
+local function PlayerLines(isSelf, saved, build)
   local t = Load({
+    GetBuildInfo = build,
     UnitIsUnit = function() return isSelf end,
     TooltipExtraDataDB = saved,
     GetAverageItemLevel = function() return 250 end,
@@ -194,10 +198,61 @@ for who, isSelf in pairs({ self = true, other = false }) do
   Check(who .. ": only repair", PlayerLines(isSelf, Only(who, "repair")), "Repair: [50%]")
 end
 
+-- Forever no da la durabilidad de otros jugadores: allí solo existe tu repair.
+local function Forever() return "1.60.1", "71619", "", 16001 end
+Check("Forever: no repair for others", PlayerLines(false, nil, Forever), "Frost [250]")
+Check("Forever: your repair", PlayerLines(true, nil, Forever), "Frost [250] / Repair: [50%]")
+
 -- Configuración guardada por 1.9.2 o anterior.
 Check("old playerself = false is kept", PlayerLines(true, { modules = { playerself = false } }), "")
 Check("old playerinfo = false is kept", PlayerLines(false, { modules = { playerinfo = false } }), "")
 Check("old playerinfo = false leaves your own", PlayerLines(true, { modules = { playerinfo = false } }), "Frost [250] / Repair: [50%]")
+
+-- Tooltips que el addon no engancha: los datos salen también la segunda vez.
+Load()
+local other = Tooltip("EmbeddedItemTooltip")
+other:Refresh()
+local firstLines = #other.lines
+other:Refresh()
+Check("other tooltips keep their lines", #other.lines, firstLines)
+Check("other tooltips have lines", firstLines > 0, true)
+other.info = { tooltipData = { id = 100 } }
+PostItem(other, { id = 100 })
+Check("appended data does not repeat lines", #other.lines, firstLines)
+
+-- Los valores secretos se ignoran.
+tip = Load({ issecretvalue = function(value) return value == "item:999" or value == 999 or value == "spell:999" end })
+tip.GetItem = function() return "Item", "item:999" end
+tip:Refresh()
+Check("secret item link", #tip.lines, 0)
+tip.GetSpell = function() return "Spell", 999 end
+PostSpell(tip, {})
+tip:SetHyperlink("spell:999")
+Check("secret spell", #tip.lines, 0)
+tip.GetSpell = function() return "Spell", 50 end
+PostSpell(tip, {})
+Check("normal spell", tip.lines[1]:find("50") ~= nil, true)
+issecretvalue = nil
+
+-- No se inspecciona a nadie mientras Blizzard muestra a un jugador inspeccionado.
+local inspected, now = 0, 100
+tip = Load({
+  UnitIsUnit = function() return false end,
+  CanInspect = function() return true end,
+  NotifyInspect = function() inspected = inspected + 1 end,
+  C_Timer = { NewTicker = function() end, After = function(_, fn) fn() end },
+})
+GetTime = function() return now end
+local function Hover() now = now + 10 tip:Fire("OnUpdate") return inspected end
+local shown, talents = true, false
+InspectFrame = { IsShown = function() return shown end }
+PlayerSpellsFrame = { IsShown = function() return talents end, IsInspecting = function() return true end }
+Check("no inspect with the Inspect window open", Hover(), 0)
+shown, talents = false, true
+Check("no inspect with inspected talents open", Hover(), 0)
+talents = false
+Check("inspect works after closing them", Hover(), 1)
+InspectFrame, PlayerSpellsFrame, CanInspect = nil, nil, nil
 
 -- Comandos.
 Load()
@@ -214,17 +269,33 @@ Check("/ted playerinfo ilvl", one, "truefalsetrue")
 Check("/ted playerself", group, "falsefalsefalse")
 
 -- El panel de opciones se abre y cada casilla cambia solo su valor.
-local boxes = {}
-for i = 1, #frames do
-  if frames[i].scripts.OnShow then frames[i].scripts.OnShow(frames[i]) break end
+local function OpenPanel()
+  local boxes = {}
+  for i = 1, #frames do
+    if frames[i].scripts.OnShow then frames[i].scripts.OnShow(frames[i]) break end
+  end
+  for i = 1, #frames do
+    local label = frames[i].label
+    if label then boxes[label] = boxes[label] or {} table.insert(boxes[label], frames[i]) end
+  end
+  return boxes
 end
-for i = 1, #frames do
-  local label = frames[i].label
-  if label then boxes[label] = boxes[label] or {} table.insert(boxes[label], frames[i]) end
-end
+local boxes = OpenPanel()
 Check("one Repair check per row", #boxes.Repair, 2)
 info.self.repair = true
 boxes.Repair[1].GetChecked = function() return false end
 boxes.Repair[1].scripts.OnClick(boxes.Repair[1])
 Check("panel: other repair", info.other.repair, false)
 Check("panel: self repair unchanged", info.self.repair, true)
+
+-- En Forever: una sola casilla Repair, y el comando no cambia nada.
+Load({ GetBuildInfo = Forever })
+Check("Forever panel: only your Repair check", #OpenPanel().Repair, 1)
+info = TooltipExtraDataDB.playerInfo
+print = function() end
+SlashCmdList.TOOLTIPEXTRADATA("playerinfo repair")
+info.other.spec, info.other.ilvl = false, false
+SlashCmdList.TOOLTIPEXTRADATA("playerinfo")
+print = realPrint
+Check("Forever: /ted playerinfo repair changes nothing", info.other.repair, true)
+Check("Forever: /ted playerinfo turns the rest on", info.other.spec and info.other.ilvl, true)

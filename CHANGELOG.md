@@ -8,12 +8,16 @@ and this project follows Semantic Versioning.
 ## [Unreleased]
 
 ### Removed
+- WoW Forever: the repair of other players and its checkbox, because the game does not include durability in the items of other players. Your own repair is still shown.
 - About 270 lines that searched the Auction House and Auctionator windows for a count that was never used. The tooltips do not change. <!-- dev -->
 
 ### Added
 - The release workflow stops before publishing if the tag does not match the TOC version, if a Lua file has a syntax error or if a test fails. <!-- dev -->
 
 ### Fixed
+- Hovering over a player no longer replaces the data of the player shown in the Inspect window or in their talents.
+- Tooltips other than the main one no longer lose the extra lines the second time they show the same item or spell.
+- Item and spell values that Retail marks as secret are ignored, to avoid Lua errors.
 - `LICENSE`, `AGENTS.md`, `build.bat`, `buildRelease.ps1`, `.gitignore` and `.github/FUNDING.yml` (Sponsor button) are now in the repository. They were hidden by `.gitignore`. <!-- dev -->
 
 ## [1.10.0] - 2026-12-26

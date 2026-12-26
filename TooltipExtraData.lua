@@ -125,10 +125,17 @@ local function ModuleOn(key)
   return Enabled() and TooltipExtraDataDB.modules and TooltipExtraDataDB.modules[key]
 end
 
+local isForever = (select(4, GetBuildInfo()) or 0) < 20000
+
 -- who: "other" | "self"; field: "spec" | "ilvl" | "repair"
+-- Forever no incluye la durabilidad en los objetos de otros jugadores.
+local function PlayerInfoAvailable(who, field)
+  return not (isForever and who == "other" and field == "repair")
+end
+
 local function PlayerInfoOn(who, field)
   local info = TooltipExtraDataDB and TooltipExtraDataDB.playerInfo
-  return Enabled() and info and info[who] and info[who][field]
+  return Enabled() and PlayerInfoAvailable(who, field) and info and info[who] and info[who][field]
 end
 
 local function AnyPlayerInfoOn(who)
@@ -213,6 +220,10 @@ local function SafeNumber(value)
 end
 
 local function SafeCompare(a, b)
+  if IsSecret(a) or IsSecret(b) then
+    return false
+  end
+
   local ta, tb = type(a), type(b)
   if ta ~= tb then
     return false
@@ -315,6 +326,17 @@ local function clearTooltipState(tooltip)
   end
 end
 
+-- Blizzard vacía el tooltip antes de cargar su dato principal, así que lo anotado antes ya no vale.
+-- No se usa OnTooltipCleared: Blizzard reemplaza ese script en algunos tooltips.
+local function ResetRebuiltTooltip(tooltip, data)
+  local ok, rebuilt = pcall(function()
+    return tooltip:GetPrimaryTooltipInfo().tooltipData == data
+  end)
+  if ok and rebuilt then
+    clearTooltipState(tooltip)
+  end
+end
+
 -- =========================
 -- Tooltip helpers
 -- =========================
@@ -383,7 +405,7 @@ local function ColorizeText(text, r, g, b)
 end
 
 local function GetItemIDFromLink(link)
-  if not link then return nil end
+  if IsSecret(link) or not link then return nil end
   return tonumber(link:match("item:(%d+)"))
 end
 
@@ -576,6 +598,13 @@ local function FindUnitByGUID(guid)
   return nil
 end
 
+-- El juego guarda un solo jugador inspeccionado: no pisar el que muestran las ventanas de Blizzard.
+local function IsBlizzardInspecting()
+  if InspectFrame and InspectFrame:IsShown() then return true end
+  local spells = PlayerSpellsFrame
+  return spells and spells.IsInspecting and spells:IsShown() and spells:IsInspecting() and true or false
+end
+
 local function ResetPendingInspect(clearInspect)
   if pendingInspectTooltip then
     pendingInspectTooltip.TED_InspectPending = nil
@@ -585,7 +614,7 @@ local function ResetPendingInspect(clearInspect)
   pendingInspectGUID = nil
   pendingInspectStarted = nil
   pendingInspectRetrying = false
-  if clearInspect and ClearInspectPlayer and not (InspectFrame and InspectFrame:IsShown()) then
+  if clearInspect and ClearInspectPlayer and not IsBlizzardInspecting() then
     SafeCall(ClearInspectPlayer)
   end
 end
@@ -649,6 +678,7 @@ local function QueueInspect(unit, tooltip)
   if CanInspect and not CanInspect(unit, true) then return end
 
   if InCombatLockdown and InCombatLockdown() then return end
+  if IsBlizzardInspecting() then return end
 
   local key = GetSafeUnitKey(unit)
   if not key then return end
@@ -696,6 +726,7 @@ local function ProcessInspectQueue()
   if InCombatLockdown and InCombatLockdown() then
     return
   end
+  if IsBlizzardInspecting() then return end
 
   while #TED.InspectQueue > 0 do
     local entry = table.remove(TED.InspectQueue, 1)
@@ -1302,6 +1333,7 @@ end
 
 local function ApplySpellModules(tooltip, spellId)
   if not Enabled() then return end
+  if IsSecret(spellId) then return end
   if not tooltip or not spellId then return end
 
   spellId = tonumber(spellId)
@@ -1488,8 +1520,6 @@ local function handleItemFromTooltip(tooltip, data)
   if not tooltip or not tooltip.GetItem then return end
 
   local _, link = tooltip:GetItem()
-  if not link then return end
-
   local itemId = GetItemIDFromLink(link)
   if not itemId then return end
 
@@ -1514,8 +1544,6 @@ local function handleSpellFromTooltip(tooltip)
   if not tooltip or not tooltip.GetSpell then return end
 
   local _, spellId = tooltip:GetSpell()
-  if not spellId then return end
-
   ApplySpellModules(tooltip, spellId)
 end
 
@@ -1531,7 +1559,7 @@ end
 
 local function onSetHyperlink(tooltip, link)
   if not Enabled() then return end
-  if not link then return end
+  if IsSecret(link) or not link then return end
 
   local kind, id = link:match("^(%a+):(%d+)")
   id = tonumber(id)
@@ -2138,7 +2166,7 @@ inspectFrame:SetScript("OnEvent", function(_, event, guid)
     local okIlvl, value = SafeCall(C_PaperDollInfo.GetInspectItemLevel, currentUnit)
     itemLevel = okIlvl and SafeNumber(value) or nil
   end
-  local repairPercent = SafeNumber(GetInspectRepairPercent(currentUnit))
+  local repairPercent = CanReadInspectRepair() and SafeNumber(GetInspectRepairPercent(currentUnit)) or nil
 
   if specName or (itemLevel and itemLevel > 0) or repairPercent then
     SetCachedInspectData(requestedGUID, {
@@ -2223,12 +2251,14 @@ f:SetScript("OnEvent", function(_, event, arg1)
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
       TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
         if not Enabled() then return end
+        ResetRebuiltTooltip(tooltip, data)
         handleItemFromTooltip(tooltip, data)
       end)
 
       TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Spell, function(tooltip, data)
         if not Enabled() then return end
-        handleSpellFromTooltip(tooltip, data)
+        ResetRebuiltTooltip(tooltip, data)
+        handleSpellFromTooltip(tooltip)
       end)
     else
       SafeHookScript(GameTooltip, "OnTooltipSetItem", function(self)
@@ -2348,14 +2378,17 @@ SlashCmdList.TOOLTIPEXTRADATA = function(msg)
     -- Toggles the three values at once: all off if any is on, all on otherwise.
     local who = msg == "playerself" and "self" or "other"
     local info = TooltipExtraDataDB.playerInfo[who]
-    local value = not (info.spec or info.ilvl or info.repair)
+    local value = not (info.spec or info.ilvl or (info.repair and PlayerInfoAvailable(who, "repair")))
     info.spec, info.ilvl, info.repair = value, value, value
     print("TooltipExtraData: " .. msg .. " = " .. tostring(value))
 
   elseif msg:match("^playerinfo ") or msg:match("^playerself ") then
     local key, field = msg:match("^(%a+)%s+(%a+)%s*$")
-    local info = TooltipExtraDataDB.playerInfo[key == "playerself" and "self" or "other"]
-    if field and info[field] ~= nil then
+    local who = key == "playerself" and "self" or "other"
+    local info = TooltipExtraDataDB.playerInfo[who]
+    if not PlayerInfoAvailable(who, field) then
+      print("TooltipExtraData: this client does not provide the repair of other players")
+    elseif field and info[field] ~= nil then
       info[field] = not info[field]
       print("TooltipExtraData: " .. key .. " " .. field .. " = " .. tostring(info[field]))
     else
@@ -2739,16 +2772,18 @@ panel:SetScript("OnShow", function(self)
     local first
     for i, option in ipairs({ { "spec", "Spec" }, { "ilvl", "Item Level" }, { "repair", "Repair" } }) do
       local field = option[1]
-      local cb = CreateCheck(
-        content,
-        option[2],
-        tooltipText,
-        function() return TooltipExtraDataDB.playerInfo[who][field] end,
-        function(v) TooltipExtraDataDB.playerInfo[who][field] = v end
-      )
-      cb:SetPoint("TOPLEFT", header, "BOTTOMLEFT", -2 + (i - 1) * 100, -4)
-      table.insert(self._checks, cb)
-      first = first or cb
+      if PlayerInfoAvailable(who, field) then
+        local cb = CreateCheck(
+          content,
+          option[2],
+          tooltipText,
+          function() return TooltipExtraDataDB.playerInfo[who][field] end,
+          function(v) TooltipExtraDataDB.playerInfo[who][field] = v end
+        )
+        cb:SetPoint("TOPLEFT", header, "BOTTOMLEFT", -2 + (i - 1) * 100, -4)
+        table.insert(self._checks, cb)
+        first = first or cb
+      end
     end
     return first
   end
@@ -2756,12 +2791,12 @@ panel:SetScript("OnShow", function(self)
   local otherCB = CreatePlayerInfoRow(iconIdCB, "Other Players", "other",
     "Shown on the tooltips of other players. Uses inspect data.")
 
-  local repairSwatch = CreateColorSwatch(content, "repair", "Repair color")
-  repairSwatch:SetPoint("LEFT", otherCB, "LEFT", SWATCH_OFFSET, 0)
-  table.insert(self._checks, repairSwatch)
-
   local playerSelfCB = CreatePlayerInfoRow(otherCB, "Yourself", "self",
     "Shown on your own player tooltip.")
+
+  local repairSwatch = CreateColorSwatch(content, "repair", "Repair color")
+  repairSwatch:SetPoint("LEFT", playerSelfCB, "LEFT", SWATCH_OFFSET, 0)
+  table.insert(self._checks, repairSwatch)
 
   -- ---- Profession icons
   local profHeader = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
