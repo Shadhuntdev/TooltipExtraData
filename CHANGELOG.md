@@ -7,6 +7,9 @@ and this project follows Semantic Versioning.
 
 ## [Unreleased]
 
+### Removed
+- About 270 lines that searched the Auction House and Auctionator windows for a count that was never used. The tooltips do not change. <!-- dev -->
+
 ### Added
 - The release workflow stops before publishing if the tag does not match the TOC version, if a Lua file has a syntax error or if a test fails. <!-- dev -->
 

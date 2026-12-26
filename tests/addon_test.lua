@@ -34,7 +34,8 @@ local function Tooltip(name)
     PostItem(self, { id = 100 })
   end
   for method, getter in pairs({ SetBagItem = "GetBagItem", SetMerchantItem = "GetMerchantItem",
-                                SetLootItem = "GetLootItem", SetAction = "GetAction" }) do
+                                SetLootItem = "GetLootItem", SetAction = "GetAction",
+                                SetItemKey = "GetItemKey", SetQuestItem = "GetQuestItem" }) do
     tip[method] = function(self, ...)
       self.info = { getterName = getter, getterArgs = { ... } }
       self:Refresh()
@@ -155,6 +156,15 @@ tip = Load()
 tip.ownerName = "AuctionHouseFrame"
 tip:SetBagItem(0, 1)
 Check("auction house shows the owned count", Stack(tip), "40/200")
+tip:SetItemKey({ itemID = 100 })
+Check("auction house search result", Stack(tip), "40/200")
+tip.ownerName = "AuctionatorShoppingRow"
+tip:SetItemKey({ itemID = 100 })
+Check("Auctionator shows the owned count", Stack(tip), "40/200")
+tip.ownerName = "QuestInfoItem1"
+tip:SetQuestItem("reward", 1)
+Check("other items show the owned count", Stack(tip), "40/200")
+tip.ownerName = "AuctionHouseFrame"
 TooltipExtraDataDB.modules.stack = false
 TooltipExtraDataDB.itemNotes[100] = "my note"
 tip:Refresh()

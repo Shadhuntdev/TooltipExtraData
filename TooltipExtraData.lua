@@ -430,31 +430,6 @@ local function ExtractCountFromTooltipData(data)
   return NormalizeCount(count)
 end
 
-local function ExtractItemIDFromAny(data)
-  if type(data) ~= "table" then return nil end
-
-  return tonumber(
-    data.itemID
-    or data.itemId
-    or data.id
-    or (type(data.itemKey) == "table" and (data.itemKey.itemID or data.itemKey.itemId))
-    or (type(data.itemKeyInfo) == "table" and (data.itemKeyInfo.itemID or data.itemKeyInfo.itemId))
-    or (type(data.auctionInfo) == "table" and (data.auctionInfo.itemID or data.auctionInfo.itemId))
-  )
-end
-
-local function ExtractCountFromAny(data)
-  if type(data) ~= "table" then return nil end
-
-  return NormalizeCount(
-    data.quantity
-    or data.stackCount
-    or data.count
-    or data.itemCount
-    or data.stackSize
-  )
-end
-
 -- Las funciones globales ya no existen en Retail; se usan solo si falta la versión nueva.
 local GetItemCount = (C_Item and C_Item.GetItemCount) or GetItemCount
 
@@ -1424,70 +1399,8 @@ local function ApplyPlayerInfoToTooltip(tooltip, unit)
 end
 
 -- =========================
--- Generic frame/data scanning
+-- Auctionator / Auction House detection
 -- =========================
-local function FindCountInFrameChain(frame, maxDepth)
-  local depth = 0
-  local current = frame
-  maxDepth = maxDepth or 8
-
-  while current and depth < maxDepth do
-    local directCount = NormalizeCount(
-      current.quantity
-      or current.stackCount
-      or current.count
-      or current.itemCount
-    )
-    if directCount ~= nil then
-      return directCount
-    end
-
-    if current.GetElementData then
-      local ok, data = pcall(current.GetElementData, current)
-      if ok and type(data) == "table" then
-        local count = NormalizeCount(
-          data.quantity
-          or data.stackCount
-          or data.count
-          or data.itemCount
-        )
-        if count ~= nil then
-          return count
-        end
-
-        if type(data.itemKeyInfo) == "table" then
-          count = NormalizeCount(
-            data.itemKeyInfo.quantity
-            or data.itemKeyInfo.stackCount
-            or data.itemKeyInfo.count
-            or data.itemKeyInfo.itemCount
-          )
-          if count ~= nil then
-            return count
-          end
-        end
-
-        if type(data.auctionInfo) == "table" then
-          count = NormalizeCount(
-            data.auctionInfo.quantity
-            or data.auctionInfo.stackCount
-            or data.auctionInfo.count
-            or data.auctionInfo.itemCount
-          )
-          if count ~= nil then
-            return count
-          end
-        end
-      end
-    end
-
-    current = current.GetParent and current:GetParent() or nil
-    depth = depth + 1
-  end
-
-  return nil
-end
-
 local function IsAuctionatorFrame(frame)
   local depth = 0
   local current = frame
@@ -1514,90 +1427,6 @@ local function IsAuctionatorFrame(frame)
   end
 
   return false
-end
-
-local function ReadAuctionatorDataObject(data, wantedItemID, depth)
-  if type(data) ~= "table" then return nil end
-  depth = depth or 0
-  if depth > 5 then return nil end
-
-  local foundItemID = ExtractItemIDFromAny(data)
-  local foundCount = ExtractCountFromAny(data)
-
-  if foundCount ~= nil then
-    if wantedItemID == nil or foundItemID == nil or foundItemID == wantedItemID then
-      return foundCount
-    end
-  end
-
-  local keys = {
-    "data",
-    "itemKey",
-    "itemKeyInfo",
-    "auctionInfo",
-    "selectedData",
-    "selectedRowData",
-    "selectedResult",
-    "selectedListing",
-    "selectedItem",
-    "selectedEntry",
-    "rowData",
-    "result",
-    "listing",
-    "searchResult",
-    "currentRowData",
-    "elementData",
-    "searchData",
-    "purchaseData",
-    "buyData",
-    "resultsData",
-  }
-
-  for _, key in ipairs(keys) do
-    local sub = data[key]
-    if type(sub) == "table" then
-      local count = ReadAuctionatorDataObject(sub, wantedItemID, depth + 1)
-      if count ~= nil then
-        return count
-      end
-    end
-  end
-
-  return nil
-end
-
-local function ReadAuctionatorObject(obj, wantedItemID)
-  if type(obj) ~= "table" then return nil end
-
-  local count = ReadAuctionatorDataObject(obj, wantedItemID, 0)
-  if count ~= nil then
-    return count
-  end
-
-  local methods = {
-    "GetElementData",
-    "GetData",
-    "GetSelectedData",
-    "GetSelectedResult",
-    "GetSelectedRowData",
-    "GetResult",
-    "GetListingData",
-  }
-
-  for _, methodName in ipairs(methods) do
-    local method = obj[methodName]
-    if type(method) == "function" then
-      local ok, result = pcall(method, obj)
-      if ok and type(result) == "table" then
-        count = ReadAuctionatorDataObject(result, wantedItemID, 0)
-        if count ~= nil then
-          return count
-        end
-      end
-    end
-  end
-
-  return nil
 end
 
 -- =========================
@@ -1640,115 +1469,15 @@ local function IsAHLikeOwner(tooltip)
   return false
 end
 
-local function GetAuctionStackFromOwner(tooltip)
-  local owner = tooltip and tooltip:GetOwner()
-  if not owner then return nil end
-
-  local itemId = GetOwnerItemID(tooltip)
-  if not itemId then return nil end
-
-  local count = FindCountInFrameChain(owner, 8)
-  if count ~= nil then
-    return GetOwnedItemCount(itemId)
-  end
-
-  return GetOwnedItemCount(itemId)
-end
-
-local function GetAuctionatorShoppingStack(tooltip)
-  local owner = tooltip and tooltip:GetOwner()
-  if not owner then return nil end
-
-  local wantedItemID = GetOwnerItemID(tooltip)
-  if not wantedItemID then return nil end
-
-  local current = owner
-  local depth = 0
-
-  while current and depth < 12 do
-    if IsAuctionatorFrame(current) then
-      local count = ReadAuctionatorObject(current, wantedItemID)
-      if count ~= nil then
-        return GetOwnedItemCount(wantedItemID)
-      end
-    end
-
-    current = current.GetParent and current:GetParent() or nil
-    depth = depth + 1
-  end
-
-  local globalsToCheck = {
-    "AuctionatorShoppingFrame",
-    "AuctionatorShoppingTabFrame",
-    "AuctionatorShoppingResultsListing",
-    "AuctionatorShoppingResults",
-    "AuctionatorResultsListing",
-    "AuctionatorBuyCommodityFrame",
-    "AuctionatorBuyItemFrame",
-    "AuctionHouseFrame",
-  }
-
-  for _, globalName in ipairs(globalsToCheck) do
-    local obj = rawget(_G, globalName)
-    if type(obj) == "table" then
-      local count = ReadAuctionatorObject(obj, wantedItemID)
-      if count ~= nil then
-        return GetOwnedItemCount(wantedItemID)
-      end
-    end
-  end
-
-  return GetOwnedItemCount(wantedItemID)
-end
-
-local function GetAuctionatorStackFromOwner(tooltip)
-  local owner = tooltip and tooltip:GetOwner()
-  if not owner then return nil end
-
-  local itemId = GetOwnerItemID(tooltip)
-  if not itemId then return nil end
-
-  if not IsAuctionatorFrame(owner) then
-    return GetAuctionatorShoppingStack(tooltip)
-  end
-
-  local count = FindCountInFrameChain(owner, 12)
-  if count ~= nil then
-    return GetOwnedItemCount(itemId)
-  end
-
-  count = ReadAuctionatorObject(owner, itemId)
-  if count ~= nil then
-    return GetOwnedItemCount(itemId)
-  end
-
-  return GetAuctionatorShoppingStack(tooltip)
-end
-
+-- Sin una cantidad exacta se muestra el total que tienes.
 local function ApplyContextStackFromOwner(tooltip)
-  if not Enabled() then return end
   if not ModuleOn("stack") then return end
-  if not tooltip then return end
+  if not tooltip or not tooltip:GetOwner() then return end
 
   local itemId = GetOwnerItemID(tooltip)
   if not itemId then return end
 
-  if IsAHLikeOwner(tooltip) then
-    ApplyAHOwnedStack(tooltip, itemId)
-    return
-  end
-
-  local auctionatorCount = GetAuctionatorStackFromOwner(tooltip)
-  if auctionatorCount ~= nil then
-    ApplyItemModules(tooltip, itemId, auctionatorCount)
-    return
-  end
-
-  local auctionCount = GetAuctionStackFromOwner(tooltip)
-  if auctionCount ~= nil then
-    ApplyItemModules(tooltip, itemId, auctionCount)
-    return
-  end
+  ApplyAHOwnedStack(tooltip, itemId)
 end
 
 -- =========================
@@ -1826,7 +1555,6 @@ local function onSetItemKey(tooltip, ...)
   if not itemId then return end
 
   ApplyAHOwnedStack(tooltip, itemId)
-  ApplyContextStackFromOwner(tooltip)
 end
 
 -- Bags
