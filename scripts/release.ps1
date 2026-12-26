@@ -194,7 +194,7 @@ Assert-FileExists -Path $resolvedChangelogPath
 Assert-FileExists -Path $resolvedTocPath
 
 $date = Get-Date -Format "yyyy-MM-dd"
-$changelog = Get-Content -LiteralPath $resolvedChangelogPath -Raw
+$changelog = Get-Content -LiteralPath $resolvedChangelogPath -Raw -Encoding UTF8
 $newline = Get-Newline -Text $changelog
 
 if ($changelog -match "(?m)^## \[$([regex]::Escape($Version))\]") {
@@ -226,7 +226,7 @@ else {
     }
 }
 
-$toc = Get-Content -LiteralPath $resolvedTocPath -Raw
+$toc = Get-Content -LiteralPath $resolvedTocPath -Raw -Encoding UTF8
 if ($toc -notmatch "(?m)^## Version:\s*.+$") {
     throw "No se encontro la linea '## Version:' en $TocPath."
 }

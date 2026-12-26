@@ -3,6 +3,30 @@ local _, TED = ...
 
 TED.Changelog = {
   {
+    version = "1.10.0",
+    date = "2026-12-26",
+    sections = {
+      {
+        title = [=[Changed]=],
+        items = {
+          [=[Spec, item level and repair now have separate checkboxes, for other players and for yourself. Your previous settings are kept.]=],
+          [=[|cffffd100/ted playerinfo|r and |cffffd100/ted playerself|r accept |cffffd100spec|r, |cffffd100ilvl|r or |cffffd100repair|r to toggle only that value. Without it, they toggle the three.]=],
+        },
+      },
+      {
+        title = [=[Fixed]=],
+        items = {
+          [=[The stack count on bag items shows that stack, instead of the total you own or 0. If you have more units outside that stack, the total follows in parentheses: |cffffd1009/20 (29)|r.]=],
+          [=[Vendor items show how many units the vendor sells per purchase.]=],
+          [=[Your own spec, item level and repair are shown even if those of other players are turned off.]=],
+          [=[In the options panel, clicking a checkbox in a row no longer risks changing the one next to it.]=],
+          [=[Turning off "Show Stack" no longer hides the ItemID, IconID, profession icons and notes in the Auction House.]=],
+          [=[The owned count in the Auction House and Auctionator works again in current clients.]=],
+        },
+      },
+    },
+  },
+  {
     version = "1.9.2",
     date = "2026-12-18",
     sections = {
@@ -111,25 +135,6 @@ TED.Changelog = {
         title = [=[Fixed]=],
         items = {
           [=[The options panel hint no longer overlaps the "Show Own Spec + ItemLvl + Repair" checkbox.]=],
-        },
-      },
-    },
-  },
-  {
-    version = "1.5.0",
-    date = "2026-11-06",
-    sections = {
-      {
-        title = [=[Added]=],
-        items = {
-          [=[Support for World of Warcraft: Forever (1.60.1). Added interface 16001 to the TOC.]=],
-        },
-      },
-      {
-        title = [=[Fixed]=],
-        items = {
-          [=[Player spec in inspect tooltips now falls back to |cffffd100C_SpecializationInfo|r when the global specialization functions are unavailable (Forever).]=],
-          [=[The player's own spec lookup now ignores secret values and uses |cffffd100C_SpecializationInfo|r when the global functions are unavailable.]=],
         },
       },
     },

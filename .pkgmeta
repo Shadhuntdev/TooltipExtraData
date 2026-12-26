@@ -7,4 +7,6 @@ manual-changelog:
 ignore:
   - Images
   - scripts
+  - tests
   - README.md
+  - TODO.md

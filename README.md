@@ -3,7 +3,7 @@ Available from [Curseforge](https://www.curseforge.com/wow/addons/tooltipextrada
 
 ## Features
 
-*   shows current/max on right side of title
+*   shows current/max on right side of title, plus the total you own in bags: `9/20 (29)`
 *   shows ItemID on item tooltips
 *   shows SpellID on spell tooltips
 *   shows IconID (texture FileID) below ItemID/SpellID
@@ -30,7 +30,8 @@ Press **Ctrl + Alt + Right click** on any item that shows a tooltip to add, edit
 
 *   `/ted on | off` enables or disables the addon
 *   `/ted changelog` shows the changelog window
-*   `/ted stack | itemid | spellid | iconid | playerinfo | playerself | proficons | notes` toggles each feature
+*   `/ted stack | itemid | spellid | iconid | proficons | notes` toggles each feature
+*   `/ted playerinfo | playerself` toggles the spec, item level and repair of other players or your own; add `spec`, `ilvl` or `repair` to toggle only one
 *   `/ted notekey ctrl-alt-right` sets the item note shortcut (any of `ctrl`, `alt`, `shift` plus `left`, `right` or `middle`)
 *   `/ted proficons bottom | title` sets the profession icon position
 *   `/ted proficons small | medium | large` sets the profession icon size

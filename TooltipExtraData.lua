@@ -15,14 +15,18 @@ local defaults = {
   },
 
   modules = {
-    stack      = true,  -- current/max stack, or owned/max in AH/Auctionator
+    stack      = true,  -- current/max stack, plus (owned) in bags, or owned/max in AH/Auctionator
     itemid     = true,  -- ItemID on item tooltips
     spellid    = true,  -- SpellID on spell tooltips
     iconid     = true,  -- IconID (texture FileID) below ItemID/SpellID
-    playerinfo = true,  -- target player's spec, average item level, and repair percentage via inspect
-    playerself = true,  -- own player's spec/item level/repair shown on your own tooltip
     proficons  = true,  -- icons of the professions that use the item as a reagent
     notes      = true,  -- short user notes at the end of item tooltips
+  },
+
+  -- Data shown on player tooltips: other players (via inspect) and yourself
+  playerInfo = {
+    other = { spec = true, ilvl = true, repair = true },
+    self  = { spec = true, ilvl = true, repair = true },
   },
 
   -- Color of the shown values (hex RRGGBB), set with the color swatches or /ted color
@@ -119,6 +123,28 @@ end
 
 local function ModuleOn(key)
   return Enabled() and TooltipExtraDataDB.modules and TooltipExtraDataDB.modules[key]
+end
+
+-- who: "other" | "self"; field: "spec" | "ilvl" | "repair"
+local function PlayerInfoOn(who, field)
+  local info = TooltipExtraDataDB and TooltipExtraDataDB.playerInfo
+  return Enabled() and info and info[who] and info[who][field]
+end
+
+local function AnyPlayerInfoOn(who)
+  return PlayerInfoOn(who, "spec") or PlayerInfoOn(who, "ilvl") or PlayerInfoOn(who, "repair")
+end
+
+-- Up to 1.9.2 a single option (modules.playerinfo / modules.playerself) covered the three values.
+local function MigratePlayerInfo(db)
+  if type(db.modules) ~= "table" then return end
+  for who, oldKey in pairs({ other = "playerinfo", self = "playerself" }) do
+    if db.modules[oldKey] == false then
+      db.playerInfo = db.playerInfo or {}
+      db.playerInfo[who] = { spec = false, ilvl = false, repair = false }
+    end
+    db.modules[oldKey] = nil
+  end
 end
 
 local function GetInspectCacheExpire()
@@ -429,6 +455,9 @@ local function ExtractCountFromAny(data)
   )
 end
 
+-- Las funciones globales ya no existen en Retail; se usan solo si falta la versión nueva.
+local GetItemCount = (C_Item and C_Item.GetItemCount) or GetItemCount
+
 local function GetOwnedItemCount(itemId)
   if not itemId or not GetItemCount then
     return 0
@@ -445,6 +474,43 @@ local function GetOwnedItemCount(itemId)
   end
 
   return normalized
+end
+
+-- Unidades que vende el vendedor en cada compra.
+local function GetMerchantStack(index)
+  if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
+    local info = C_MerchantFrame.GetItemInfo(index)
+    return info and info.stackCount
+  end
+  if GetMerchantItemInfo then
+    return (select(4, GetMerchantItemInfo(index)))
+  end
+  return nil
+end
+
+local function GetBagStack(bag, slot)
+  local info = C_Container and C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, slot)
+  return info and (info.stackCount or info.quantity)
+end
+
+-- Cantidad exacta según el origen que Blizzard guarda en el tooltip. Se lee en cada
+-- refresco, porque un refresco no vuelve a llamar a SetBagItem, SetMerchantItem, etc.
+local STACK_BY_GETTER = {
+  GetBagItem      = GetBagStack,
+  GetMerchantItem = GetMerchantStack,
+  GetLootItem     = function(slot) return (select(3, GetLootSlotInfo(slot))) end,
+  GetLootRollItem = function(rollID) return (select(3, GetLootRollItemInfo(rollID))) end,
+}
+
+-- Devuelve la cantidad y si el objeto está en una bolsa.
+local function GetSourceStack(tooltip)
+  local ok, count, isBag = pcall(function()
+    local info = tooltip:GetPrimaryTooltipInfo()
+    local stack = STACK_BY_GETTER[info.getterName](unpack(info.getterArgs))
+    return stack, info.getterName == "GetBagItem"
+  end)
+  if ok then return count, isBag end
+  return nil
 end
 
 -- =========================
@@ -467,9 +533,11 @@ local function ResolveInspectableUnit(tooltip)
   if not UnitExists(unit) then return nil end
   if not UnitIsPlayer(unit) then return nil end
   if UnitIsUnit and UnitIsUnit(unit, "player") then
-    if not ModuleOn("playerself") then
+    if not AnyPlayerInfoOn("self") then
       return nil
     end
+  elseif not AnyPlayerInfoOn("other") then
+    return nil
   end
   if UnitIsConnected and not UnitIsConnected(unit) then return nil end
   if CanInspect and not CanInspect(unit, true) then return nil end
@@ -502,7 +570,7 @@ local INCOMPLETE_CACHE_EXPIRE = 30
 local pendingInspectRetrying = false
 
 local function CanReadInspectRepair()
-  return C_TooltipInfo and C_TooltipInfo.GetInventoryItem and true or false
+  return PlayerInfoOn("other", "repair") and C_TooltipInfo and C_TooltipInfo.GetInventoryItem and true or false
 end
 
 local function SafeGUIDMatches(unit, guid)
@@ -596,7 +664,7 @@ local function SetCachedInspectData(key, data)
 end
 
 local function QueueInspect(unit, tooltip)
-  if not ModuleOn("playerinfo") then return end
+  if not AnyPlayerInfoOn("other") then return end
   if not unit or not tooltip then return end
   if type(unit) ~= "string" then return end
   if not UnitExists or not UnitExists(unit) then return end
@@ -687,7 +755,7 @@ local function StartInspectTicker()
   inspectTickerActive = true
 
   C_Timer.NewTicker(0.35, function()
-    if not Enabled() or not ModuleOn("playerinfo") then
+    if not AnyPlayerInfoOn("other") then
       return
     end
     ProcessInspectQueue()
@@ -852,7 +920,8 @@ end
 TED.Modules = {}
 
 -- ---- Stack module
-function TED.Modules.Stack(tooltip, itemId, currentCount)
+-- showOwned adds the owned total in parentheses when there are more units outside this stack.
+function TED.Modules.Stack(tooltip, itemId, currentCount, showOwned)
   if not ModuleOn("stack") then return end
   if not GetItemMaxStackSizeByID then return end
   if not tooltip or not itemId or currentCount == nil then return end
@@ -873,15 +942,18 @@ function TED.Modules.Stack(tooltip, itemId, currentCount)
   local right1 = _G[name .. "TextRight1"]
   if not right1 or not right1.SetText then return end
 
-  if wasAdded(tooltip, "stack") then return end
-
   local displayText = tostring(currentNum) .. "/" .. tostring(maxNum)
+  if showOwned then
+    local stack, owned = SafeNumber(currentNum), SafeNumber(GetOwnedItemCount(itemIdNum))
+    if stack and owned and owned > stack then
+      displayText = displayText .. " (" .. owned .. ")"
+    end
+  end
 
   local ok = SafeCall(right1.SetText, right1, ColorByKey("stack", displayText))
   if ok then
     SafeCall(right1.Show, right1)
     SafeCall(tooltip.Show, tooltip)
-    markAdded(tooltip, "stack")
   end
 end
 
@@ -1187,12 +1259,13 @@ end
 
 -- ---- PlayerInfo module
 function TED.Modules.PlayerInfo(tooltip, unit, specName, itemLevel, repairPercent)
-  -- Allow for target info (`playerinfo`) or own-player tooltip when `playerself` enabled
-  if not (ModuleOn("playerinfo") or (unit == "player" and ModuleOn("playerself"))) then return end
+  if not Enabled() then return end
   if not tooltip or not unit then return end
 
-  local ilevelText = FormatItemLevel(itemLevel)
-  local repairText = FormatRepairPercent(repairPercent)
+  local who = UnitIsUnit and UnitIsUnit(unit, "player") and "self" or "other"
+  if not PlayerInfoOn(who, "spec") then specName = nil end
+  local ilevelText = PlayerInfoOn(who, "ilvl") and FormatItemLevel(itemLevel) or nil
+  local repairText = PlayerInfoOn(who, "repair") and FormatRepairPercent(repairPercent) or nil
   if not specName and not ilevelText and not repairText then return end
 
   local r, g, b = GetUnitClassColor(unit)
@@ -1224,7 +1297,7 @@ end
 -- =========================
 -- Common item/spell appliers
 -- =========================
-local function ApplyItemModules(tooltip, itemId, count)
+local function ApplyItemModules(tooltip, itemId, count, showOwned)
   if not Enabled() then return end
   if not tooltip or not itemId then return end
 
@@ -1234,7 +1307,7 @@ local function ApplyItemModules(tooltip, itemId, count)
   if count ~= nil then
     count = NormalizeCount(count)
     if count ~= nil then
-      TED.Modules.Stack(tooltip, itemId, count)
+      TED.Modules.Stack(tooltip, itemId, count, showOwned)
     end
   end
 
@@ -1272,7 +1345,6 @@ end
 
 local function ApplyAHOwnedStack(tooltip, itemId)
   if not Enabled() then return end
-  if not ModuleOn("stack") then return end
   if not tooltip or not itemId then return end
 
   itemId = tonumber(itemId)
@@ -1284,13 +1356,12 @@ end
 
 local function ApplyPlayerInfoToTooltip(tooltip, unit)
   if not Enabled() then return end
-  if not (ModuleOn("playerinfo") or ModuleOn("playerself")) then return end
   if not tooltip or not unit then return end
   if type(unit) ~= "string" then return end
   if not UnitExists(unit) or not UnitIsPlayer(unit) then return end
-  -- Special-case: if the unit is the player themselves and the `playerself` option
+  -- Special-case: if the unit is the player themselves and any `self` option
   -- is enabled, fetch local data immediately (no inspect queue).
-  if UnitIsUnit and UnitIsUnit(unit, "player") and ModuleOn("playerself") then
+  if UnitIsUnit and UnitIsUnit(unit, "player") and AnyPlayerInfoOn("self") then
     local specName = nil
     local okIndex, specIndex = SafeCall(GetSpecializationAPI)
     specIndex = okIndex and SafeNumber(specIndex) or nil
@@ -1538,26 +1609,6 @@ local function GetOwnerItemID(tooltip)
   return GetItemIDFromLink(link)
 end
 
-local function GetMerchantStackFromOwner(tooltip)
-  local owner = tooltip and tooltip:GetOwner()
-  if not owner then return nil end
-
-  local name = owner.GetName and owner:GetName()
-  local id = owner.GetID and owner:GetID()
-
-  if id and name and name:match("^MerchantItem%d+$") and GetMerchantItemInfo then
-    local _, _, _, quantity = GetMerchantItemInfo(id)
-    return NormalizeCount(quantity)
-  end
-
-  if owner.index and GetMerchantItemInfo then
-    local _, _, _, quantity = GetMerchantItemInfo(owner.index)
-    return NormalizeCount(quantity)
-  end
-
-  return nil
-end
-
 local function IsAHLikeOwner(tooltip)
   local owner = tooltip and tooltip:GetOwner()
   if not owner then return false end
@@ -1682,12 +1733,6 @@ local function ApplyContextStackFromOwner(tooltip)
   local itemId = GetOwnerItemID(tooltip)
   if not itemId then return end
 
-  local merchantCount = GetMerchantStackFromOwner(tooltip)
-  if merchantCount ~= nil then
-    ApplyItemModules(tooltip, itemId, merchantCount)
-    return
-  end
-
   if IsAHLikeOwner(tooltip) then
     ApplyAHOwnedStack(tooltip, itemId)
     return
@@ -1724,8 +1769,11 @@ local function handleItemFromTooltip(tooltip, data)
     return
   end
 
-  local count = ExtractCountFromTooltipData(data)
-  ApplyItemModules(tooltip, itemId, count)
+  local count, isBag = GetSourceStack(tooltip)
+  if count == nil then
+    count = ExtractCountFromTooltipData(data)
+  end
+  ApplyItemModules(tooltip, itemId, count, isBag)
 
   if count == nil then
     ApplyContextStackFromOwner(tooltip)
@@ -1744,7 +1792,6 @@ end
 
 local function handleUnitFromTooltip(tooltip)
   if not Enabled() then return end
-  if not ModuleOn("playerinfo") then return end
   if not tooltip then return end
 
   local unit = ResolveInspectableUnit(tooltip)
@@ -1792,9 +1839,13 @@ local function hookBags()
     local itemId = C_Container.GetContainerItemID(bag, slot)
     if not itemId then return end
 
-    local info = C_Container.GetContainerItemInfo(bag, slot)
-    local current = info and (info.stackCount or info.quantity)
-    ApplyItemModules(tooltip, itemId, current)
+    -- En la casa de subastas y Auctionator se muestra el total que tienes.
+    if IsAHLikeOwner(tooltip) then
+      ApplyAHOwnedStack(tooltip, itemId)
+      return
+    end
+
+    ApplyItemModules(tooltip, itemId, GetBagStack(bag, slot), true)
   end)
 end
 
@@ -1900,24 +1951,14 @@ local function hookActions()
     end
     if not itemId then return end
 
-    local count
-    if actionType == "macro" then
-      -- En macros GetActionCount puede devolver 0 o un valor secreto; se usa el total en bolsas.
-      count = GetOwnedItemCount(itemId)
-    else
-      count = NormalizeCount(GetActionCount and GetActionCount(slot))
-      if count == nil and GetItemCount then
-        count = GetOwnedItemCount(itemId)
-      end
-    end
-
-    ApplyItemModules(tooltip, itemId, count)
+    -- GetActionCount puede devolver 0 o un valor secreto; se usa el total en bolsas.
+    ApplyItemModules(tooltip, itemId, GetOwnedItemCount(itemId))
   end)
 end
 
 -- Merchants / vendors
 local function hookMerchants()
-  if GetMerchantItemLink and GetMerchantItemInfo then
+  if GetMerchantItemLink then
     hooksecurefunc(GameTooltip, "SetMerchantItem", function(tooltip, index)
       if not Enabled() then return end
       if not index then return end
@@ -1928,8 +1969,7 @@ local function hookMerchants()
       local itemId = GetItemIDFromLink(link)
       if not itemId then return end
 
-      local _, _, _, quantity = GetMerchantItemInfo(index)
-      ApplyItemModules(tooltip, itemId, quantity)
+      ApplyItemModules(tooltip, itemId, GetMerchantStack(index))
     end)
   end
 end
@@ -2444,6 +2484,7 @@ f:SetScript("OnEvent", function(_, event, arg1)
     end
     -- Saved settings from an earlier version mean this is an update, not a new install.
     isExistingInstall = next(TooltipExtraDataDB) ~= nil
+    MigratePlayerInfo(TooltipExtraDataDB)
     CopyDefaults(TooltipExtraDataDB, defaults)
   end
 
@@ -2498,7 +2539,7 @@ f:SetScript("OnEvent", function(_, event, arg1)
     end)
 
     SafeHookScript(GameTooltip, "OnUpdate", function(self)
-      if not Enabled() or not ModuleOn("playerinfo") then return end
+      if not Enabled() then return end
       if not self:IsShown() then return end
 
       local now = GetTime and GetTime() or time()
@@ -2535,7 +2576,7 @@ f:SetScript("OnEvent", function(_, event, arg1)
   elseif event == "SKILL_LINES_CHANGED" then
     learnedProfessionMask = nil
   elseif event == "UPDATE_MOUSEOVER_UNIT" then
-    if not Enabled() or not ModuleOn("playerinfo") then return end
+    if not AnyPlayerInfoOn("other") then return end
     local unit = "mouseover"
     if not UnitExists(unit) or not UnitIsPlayer(unit) then return end
     if UnitIsUnit and UnitIsUnit(unit, "player") then return end
@@ -2575,13 +2616,23 @@ SlashCmdList.TOOLTIPEXTRADATA = function(msg)
     TooltipExtraDataDB.modules.iconid = not TooltipExtraDataDB.modules.iconid
     print("TooltipExtraData: iconid = " .. tostring(TooltipExtraDataDB.modules.iconid))
 
-  elseif msg == "playerinfo" or msg == "ilvl" or msg == "spec" then
-    TooltipExtraDataDB.modules.playerinfo = not TooltipExtraDataDB.modules.playerinfo
-    print("TooltipExtraData: playerinfo = " .. tostring(TooltipExtraDataDB.modules.playerinfo))
+  elseif msg == "playerinfo" or msg == "playerself" then
+    -- Toggles the three values at once: all off if any is on, all on otherwise.
+    local who = msg == "playerself" and "self" or "other"
+    local info = TooltipExtraDataDB.playerInfo[who]
+    local value = not (info.spec or info.ilvl or info.repair)
+    info.spec, info.ilvl, info.repair = value, value, value
+    print("TooltipExtraData: " .. msg .. " = " .. tostring(value))
 
-  elseif msg == "playerself" or msg == "self" then
-    TooltipExtraDataDB.modules.playerself = not TooltipExtraDataDB.modules.playerself
-    print("TooltipExtraData: playerself = " .. tostring(TooltipExtraDataDB.modules.playerself))
+  elseif msg:match("^playerinfo ") or msg:match("^playerself ") then
+    local key, field = msg:match("^(%a+)%s+(%a+)%s*$")
+    local info = TooltipExtraDataDB.playerInfo[key == "playerself" and "self" or "other"]
+    if field and info[field] ~= nil then
+      info[field] = not info[field]
+      print("TooltipExtraData: " .. key .. " " .. field .. " = " .. tostring(info[field]))
+    else
+      print("/ted playerinfo | playerself [spec | ilvl | repair]")
+    end
 
   elseif msg == "proficons" then
     TooltipExtraDataDB.modules.proficons = not TooltipExtraDataDB.modules.proficons
@@ -2660,7 +2711,8 @@ SlashCmdList.TOOLTIPEXTRADATA = function(msg)
     print("TooltipExtraData commands:")
     print("/ted on | off")
     print("/ted changelog  (show the changelog window)")
-    print("/ted stack | itemid | spellid | iconid | playerinfo | playerself | proficons | notes  (toggle)")
+    print("/ted stack | itemid | spellid | iconid | proficons | notes  (toggle)")
+    print("/ted playerinfo | playerself [spec | ilvl | repair]  (toggle data of other players | yourself)")
     print("/ted proficons bottom | title  (position)")
     print("/ted proficons small | medium | large  (icon size)")
     print("/ted proficons all | learned | manual  (profession filter)")
@@ -2681,6 +2733,8 @@ local function CreateCheck(parent, label, tooltipText, getter, setter)
   if tooltipText then
     cb.tooltip = tooltipText
   end
+  -- The template's click area is 145 px wider than the box and would cover the next check in a row.
+  cb:SetHitRectInsets(0, -cb.Text:GetStringWidth(), 0, 0)
 
   function cb:Refresh()
     local ok, val = pcall(getter)
@@ -2895,7 +2949,7 @@ panel:SetScript("OnShow", function(self)
   local stackCB = CreateCheck(
     content,
     "Show Stack",
-    "Shows current/max normally, and owned/max in AH/Auctionator.",
+    "Shows current/max normally, current/max (owned) in bags, and owned/max in AH/Auctionator.",
     function() return TooltipExtraDataDB.modules.stack end,
     function(v) TooltipExtraDataDB.modules.stack = v end
   )
@@ -2948,29 +3002,38 @@ panel:SetScript("OnShow", function(self)
   iconidSwatch:SetPoint("LEFT", iconIdCB, "LEFT", SWATCH_OFFSET, 0)
   table.insert(self._checks, iconidSwatch)
 
-  local playerInfoCB = CreateCheck(
-    content,
-    "Show Player Spec + ItemLvl + Repair",
-    "Uses inspect data to add specialization, average item level, and equipment repair percentage to player tooltips.",
-    function() return TooltipExtraDataDB.modules.playerinfo end,
-    function(v) TooltipExtraDataDB.modules.playerinfo = v end
-  )
-  playerInfoCB:SetPoint("TOPLEFT", iconIdCB, "BOTTOMLEFT", 0, -10)
-  table.insert(self._checks, playerInfoCB)
+  -- One row with a check per value. Returns the first check.
+  local function CreatePlayerInfoRow(anchor, label, who, tooltipText)
+    local header = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    header:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 2, -12)
+    header:SetText(label)
+
+    local first
+    for i, option in ipairs({ { "spec", "Spec" }, { "ilvl", "Item Level" }, { "repair", "Repair" } }) do
+      local field = option[1]
+      local cb = CreateCheck(
+        content,
+        option[2],
+        tooltipText,
+        function() return TooltipExtraDataDB.playerInfo[who][field] end,
+        function(v) TooltipExtraDataDB.playerInfo[who][field] = v end
+      )
+      cb:SetPoint("TOPLEFT", header, "BOTTOMLEFT", -2 + (i - 1) * 100, -4)
+      table.insert(self._checks, cb)
+      first = first or cb
+    end
+    return first
+  end
+
+  local otherCB = CreatePlayerInfoRow(iconIdCB, "Other Players", "other",
+    "Shown on the tooltips of other players. Uses inspect data.")
 
   local repairSwatch = CreateColorSwatch(content, "repair", "Repair color")
-  repairSwatch:SetPoint("LEFT", playerInfoCB, "LEFT", SWATCH_OFFSET, 0)
+  repairSwatch:SetPoint("LEFT", otherCB, "LEFT", SWATCH_OFFSET, 0)
   table.insert(self._checks, repairSwatch)
 
-  local playerSelfCB = CreateCheck(
-    content,
-    "Show Own Spec + ItemLvl + Repair",
-    "Shows your own specialization, average item level, and equipment repair percentage on your own player tooltip.",
-    function() return TooltipExtraDataDB.modules.playerself end,
-    function(v) TooltipExtraDataDB.modules.playerself = v end
-  )
-  playerSelfCB:SetPoint("TOPLEFT", playerInfoCB, "BOTTOMLEFT", 0, -10)
-  table.insert(self._checks, playerSelfCB)
+  local playerSelfCB = CreatePlayerInfoRow(otherCB, "Yourself", "self",
+    "Shown on your own player tooltip.")
 
   -- ---- Profession icons
   local profHeader = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")

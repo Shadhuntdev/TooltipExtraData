@@ -7,8 +7,25 @@ and this project follows Semantic Versioning.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-26
+
+### Changed
+- Spec, item level and repair now have separate checkboxes, for other players and for yourself. Your previous settings are kept.
+- `/ted playerinfo` and `/ted playerself` accept `spec`, `ilvl` or `repair` to toggle only that value. Without it, they toggle the three.
+
+### Fixed
+- The stack count on bag items shows that stack, instead of the total you own or 0. If you have more units outside that stack, the total follows in parentheses: `9/20 (29)`.
+- Vendor items show how many units the vendor sells per purchase.
+- Your own spec, item level and repair are shown even if those of other players are turned off.
+- In the options panel, clicking a checkbox in a row no longer risks changing the one next to it.
+- Turning off "Show Stack" no longer hides the ItemID, IconID, profession icons and notes in the Auction House.
+- The owned count in the Auction House and Auctionator works again in current clients.
+- `scripts/release.ps1` no longer damages accented letters in `CHANGELOG.md`. <!-- dev -->
+
 ### Added
 - Ko-fi link for donations (`https://ko-fi.com/shadhunt`) in the README and `.github/FUNDING.yml` (Sponsor button on GitHub). <!-- dev -->
+- `tests/addon_test.lua` checks the tooltips, options and commands on a mocked WoW API; run it with `scripts/run-tests.py`. <!-- dev -->
+- `TODO.md` points to the GitHub issues and board. <!-- dev -->
 
 ## [1.9.2] - 2026-12-18
 
@@ -167,7 +184,7 @@ and this project follows Semantic Versioning.
 - Optimized inspect queue processing to minimize unnecessary API calls.
 
 ### Stability
-- Improved compatibility with Retail security restrictions related to ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“secretÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â values.
+- Improved compatibility with Retail security restrictions related to "secret" values.
 - Hardened tooltip update behavior during rapid mouseover changes.
 - Improved consistency of player info display across delayed inspect callbacks and tooltip refreshes.
 
