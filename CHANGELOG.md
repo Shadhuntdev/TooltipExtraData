@@ -7,6 +7,12 @@ and this project follows Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- The release workflow stops before publishing if the tag does not match the TOC version, if a Lua file has a syntax error or if a test fails. <!-- dev -->
+
+### Fixed
+- `LICENSE`, `AGENTS.md`, `build.bat`, `buildRelease.ps1`, `.gitignore` and `.github/FUNDING.yml` (Sponsor button) are now in the repository. They were hidden by `.gitignore`. <!-- dev -->
+
 ## [1.10.0] - 2026-12-26
 
 ### Changed

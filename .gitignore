@@ -1,0 +1,44 @@
+# Ignorar todo por defecto
+*
+
+# Permitir carpetas necesarias para evaluar excepciones
+!*/
+
+# Permitir carpeta de imágenes
+!Images/
+
+# Permitir archivos del addon
+!TooltipExtraData.lua
+!TooltipExtraData.toc
+!LICENSE
+
+# Permitir documentación
+!CHANGELOG.md
+!README.md
+!TODO.md
+!AGENTS.md
+
+# Permitir scripts de mantenimiento
+!scripts/
+!scripts/release.ps1
+!scripts/build-profession-data.ps1
+!scripts/build-changelog.ps1
+!scripts/run-tests.py
+!build.bat
+!buildRelease.ps1
+
+# Permitir pruebas
+!tests/
+!tests/*.lua
+
+# Permitir datos generados del addon
+!Data/
+!Data/*.lua
+
+# Permitir empaquetado automático (BigWigs packager)
+!.pkgmeta
+!.github/workflows/release.yml
+
+# Permitir configuración del repositorio
+!.gitignore
+!.github/FUNDING.yml

@@ -23,5 +23,18 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check that the tag matches the TOC version
+        run: |
+          version=$(sed -n 's/^## Version: *//p' TooltipExtraData.toc | tr -d '\r')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the TOC version $version"
+            exit 1
+          fi
+
+      - name: Run tests
+        run: |
+          pip install lupa
+          python scripts/run-tests.py
+
       - name: Package and upload
         uses: BigWigsMods/packager@v2

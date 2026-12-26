@@ -50,7 +50,7 @@ Releases are packaged and uploaded to CurseForge by the [BigWigs packager](https
 2.  Commit and push to `main`.
 3.  Push a tag: `git tag vX.Y.Z` and `git push origin vX.Y.Z`.
 
-The workflow reads the CurseForge project ID and game versions from the TOC (`## X-Curse-Project-ID`, `## Interface`), uses `CHANGELOG.md` as the release notes and excludes the files listed in `.pkgmeta`. Tags containing `alpha` or `beta` are uploaded with that release type.
+The workflow stops before publishing if the tag does not match `## Version` in the TOC or if a test fails (`python scripts/run-tests.py`, needs `pip install lupa`). It reads the CurseForge project ID and game versions from the TOC (`## X-Curse-Project-ID`, `## Interface`), uses `CHANGELOG.md` as the release notes and excludes the files listed in `.pkgmeta`. Tags containing `alpha` or `beta` are uploaded with that release type.
 
 ### Profession data
 

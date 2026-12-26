@@ -118,6 +118,15 @@ local function Check(what, actual, expected)
 end
 local function Stack(tip) return tip.stack and tip.stack:match("^|c%x%x%x%x%x%x%x%x(.-)|r$") end
 
+-- Todos los archivos que carga el TOC existen y no tienen errores de sintaxis.
+for line in io.lines("TooltipExtraData.toc") do
+  local file = line:match("^([^#%s].-%.lua)%s*$")
+  if file then
+    assert(loadfile((file:gsub("\\", "/"))))
+    print("ok", "syntax of " .. file)
+  end
+end
+
 local tip = Load()
 tip:SetBagItem(0, 1)
 Check("bag stack and total", Stack(tip), "5/200 (40)")

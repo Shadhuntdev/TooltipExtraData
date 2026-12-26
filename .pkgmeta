@@ -10,3 +10,6 @@ ignore:
   - tests
   - README.md
   - TODO.md
+  - AGENTS.md
+  - build.bat
+  - buildRelease.ps1
