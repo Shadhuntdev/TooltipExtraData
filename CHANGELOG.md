@@ -7,6 +7,8 @@ and this project follows Semantic Versioning.
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-26
+
 ### Changed
 - Profession icons use the data of the current game versions (Retail 12.1.7 and Forever 1.60.1).
 - `scripts/build-profession-data.ps1` leaves out First Aid in Retail, where it can no longer be learned. <!-- dev -->

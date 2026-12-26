@@ -3,6 +3,33 @@ local _, TED = ...
 
 TED.Changelog = {
   {
+    version = "1.10.1",
+    date = "2026-12-26",
+    sections = {
+      {
+        title = [=[Changed]=],
+        items = {
+          [=[Profession icons use the data of the current game versions (Retail 12.1.7 and Forever 1.60.1).]=],
+        },
+      },
+      {
+        title = [=[Removed]=],
+        items = {
+          [=[WoW Forever: the repair of other players and its checkbox, because the game does not include durability in the items of other players. Your own repair is still shown.]=],
+        },
+      },
+      {
+        title = [=[Fixed]=],
+        items = {
+          [=[Hovering over a player no longer replaces the data of the player shown in the Inspect window or in their talents.]=],
+          [=[Tooltips other than the main one no longer lose the extra lines the second time they show the same item or spell.]=],
+          [=[Item and spell values that Retail marks as secret are ignored, to avoid Lua errors.]=],
+          [=[The changelog window no longer opens for a version without changes to the addon.]=],
+        },
+      },
+    },
+  },
+  {
     version = "1.10.0",
     date = "2026-12-26",
     sections = {
@@ -109,32 +136,6 @@ TED.Changelog = {
         items = {
           [=[Color swatches in the options panel to color the stack numbers, the ItemID, SpellID and IconID values, and the repair percentage on player tooltips, for easier reading. Left click opens the color picker, right click resets the default color (gray for stack and repair, white for the IDs).]=],
           [=[|cffffd100/ted color stack||itemid||spellid||iconid||repair <RRGGBB>|r sets a color and |cffffd100/ted color reset|r restores the defaults.]=],
-        },
-      },
-    },
-  },
-  {
-    version = "1.6.0",
-    date = "2026-11-21",
-    sections = {
-      {
-        title = [=[Added]=],
-        items = {
-          [=[Profession icons on item tooltips: shows the icons of the professions that use the item as a reagent in some recipe (Retail and Forever).]=],
-          [=[Options for profession icons: position (end of tooltip or below the item name), icon size (small, medium, large) and profession filter (all, learned only or manual selection).]=],
-          [=[|cffffd100/ted proficons|r to toggle the icons, plus |cffffd100/ted proficons bottom||title|r, |cffffd100small||medium||large|r and |cffffd100all||learned||manual|r.]=],
-        },
-      },
-      {
-        title = [=[Changed]=],
-        items = {
-          [=[The options panel now scrolls, with the profession icon options below the existing ones. The profession checkboxes always show which professions the current filter displays, and can only be changed with "Manual selection".]=],
-        },
-      },
-      {
-        title = [=[Fixed]=],
-        items = {
-          [=[The options panel hint no longer overlaps the "Show Own Spec + ItemLvl + Repair" checkbox.]=],
         },
       },
     },
