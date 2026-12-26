@@ -105,7 +105,7 @@ local function Load(api)
   for name, value in pairs(api or {}) do _G[name] = value end
 
   GameTooltip, ItemRefTooltip = Tooltip("GameTooltip"), Tooltip("ItemRefTooltip")
-  TED = {}
+  TED = { Changelog = changelog }
   assert(loadfile("TooltipExtraData.lua"))("TooltipExtraData", TED)
   for _, event in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN" }) do
     for i = 1, #frames do
@@ -253,6 +253,23 @@ Check("no inspect with inspected talents open", Hover(), 0)
 talents = false
 Check("inspect works after closing them", Hover(), 1)
 InspectFrame, PlayerSpellsFrame, CanInspect = nil, nil, nil
+
+-- La ventana de novedades se abre solo si hay cambios que mostrar.
+local function OpensChangelog(seen, entries)
+  changelog = entries
+  local opened = false
+  Load({
+    TooltipExtraDataDB = { enabled = true, changelogSeenVersion = seen },
+    C_AddOns = { GetAddOnMetadata = function() return "1.10.2" end },
+    C_Timer = { NewTicker = function() end, After = function(delay) opened = opened or delay == 3 end },
+  })
+  changelog = nil
+  return opened
+end
+local news = { { version = "1.10.1", sections = {} } }
+Check("changelog opens after an update", OpensChangelog("1.10.0", news), true)
+Check("changelog stays closed without new entries", OpensChangelog("1.10.1", news), false)
+Check("changelog stays closed without data", OpensChangelog("1.10.0", {}), false)
 
 -- Comandos.
 Load()

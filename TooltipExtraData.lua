@@ -1982,14 +1982,20 @@ local function GetAddonVersion()
   return nil
 end
 
+-- Last version with changes to show; a release without them does not open the window again.
+local function GetChangelogVersion()
+  local latest = type(TED.Changelog) == "table" and TED.Changelog[1]
+  return latest and latest.version or nil
+end
+
 local function ChangelogHidden()
-  local version = GetAddonVersion()
+  local version = GetChangelogVersion()
   return version ~= nil and TooltipExtraDataDB.changelogSeenVersion == version
 end
 
 local function SetChangelogHidden(hidden)
   if hidden then
-    TooltipExtraDataDB.changelogSeenVersion = GetAddonVersion()
+    TooltipExtraDataDB.changelogSeenVersion = GetChangelogVersion()
   else
     TooltipExtraDataDB.changelogSeenVersion = nil
   end
@@ -2107,7 +2113,7 @@ end
 TED.ShowChangelog = ShowChangelog
 
 local function MaybeShowChangelogOnLogin()
-  local version = GetAddonVersion()
+  local version = GetChangelogVersion()
   if not version then return end
 
   -- New install: nothing to announce, start counting from this version.
@@ -2117,7 +2123,6 @@ local function MaybeShowChangelogOnLogin()
   end
 
   if ChangelogHidden() then return end
-  if type(TED.Changelog) ~= "table" or #TED.Changelog == 0 then return end
 
   C_Timer.After(3, ShowChangelog)
 end

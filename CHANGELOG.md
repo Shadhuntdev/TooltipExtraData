@@ -7,6 +7,10 @@ and this project follows Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- Profession icons use the data of the current game versions (Retail 12.1.7 and Forever 1.60.1).
+- `scripts/build-profession-data.ps1` leaves out First Aid in Retail, where it can no longer be learned. <!-- dev -->
+
 ### Removed
 - WoW Forever: the repair of other players and its checkbox, because the game does not include durability in the items of other players. Your own repair is still shown.
 - About 270 lines that searched the Auction House and Auctionator windows for a count that was never used. The tooltips do not change. <!-- dev -->
@@ -18,6 +22,8 @@ and this project follows Semantic Versioning.
 - Hovering over a player no longer replaces the data of the player shown in the Inspect window or in their talents.
 - Tooltips other than the main one no longer lose the extra lines the second time they show the same item or spell.
 - Item and spell values that Retail marks as secret are ignored, to avoid Lua errors.
+- The changelog window no longer opens for a version without changes to the addon.
+- `CHANGELOG.md` listed 1.7.0 twice. The entries of the second one are now in 1.3.2 and 1.4.3, when they were written. <!-- dev -->
 - `LICENSE`, `AGENTS.md`, `build.bat`, `buildRelease.ps1`, `.gitignore` and `.github/FUNDING.yml` (Sponsor button) are now in the repository. They were hidden by `.gitignore`. <!-- dev -->
 
 ## [1.10.0] - 2026-12-26
@@ -147,6 +153,10 @@ and this project follows Semantic Versioning.
 
 ### Changed
 - Added more spacing between the options panel title/subtitle area and the first checkbox.
+- Updated the player info option text to include repair percentage.
+
+### Fixed
+- Hardened inspect cache and throttle table access against Retail secret/tainted keys.
 
 ## [1.4.2] - 2026-04-30
 
@@ -203,7 +213,11 @@ and this project follows Semantic Versioning.
 
 ## [1.3.2] - 2026-03-10
 
+### Added
+- Option to show/hide IconID in the tooltip.
+
 ### Fixed
+- Fixed stack display for usable items on action bars.
 - Fixed a taint-related error caused by comparing secret GUID string values during the inspect/player tooltip flow.
 - Fixed repeated secure execution errors caused by passing tooltip-derived secret unit values into `UnitExists()` and related unit APIs.
 - Reworked player inspect resolution to use a safe `mouseover` unit token path for GameTooltip instead of unsafe tooltip unit values.
@@ -212,6 +226,7 @@ and this project follows Semantic Versioning.
 - Simplified inspect queue and inspect-ready handling to avoid unsafe GUID comparisons.
 - Hardened player tooltip update logic to rely on cached inspect data without reusing secret tooltip unit references.
 - Improved player info tooltip stability in `OnUpdate`, delayed inspect callbacks, and `INSPECT_READY` handling.
+- Adjusted the visual alignment of IconID below ItemID/SpellID.
 
 ## [1.3.1] - 2026-03-10
 
@@ -247,16 +262,3 @@ and this project follows Semantic Versioning.
 
 ### Changed
 - Improved ID presentation inside the tooltip.
-
-## [1.7.0] - 2026-11-30
-
-### Added
-- Option to show/hide IconID in the tooltip.
-
-### Changed
-- Adjusted the visual alignment of IconID below ItemID/SpellID.
-- Updated the player info option text to include repair percentage.
-
-### Fixed
-- Fixed stack display for usable items on action bars.
-- Hardened inspect cache and throttle table access against Retail secret/tainted keys.

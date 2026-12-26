@@ -47,8 +47,9 @@ $ProfessionBits = @{}
 foreach ($id in $Professions.Keys) { $ProfessionBits[[int]$id] = [int]$Professions[[object]$id] }
 
 $Targets = @(
-    @{ Name = "Retail";  Product = "wow";  Build = $RetailBuild },
-    @{ Name = "Forever"; Product = "wowf"; Build = $ForeverBuild }
+    # Retail conserva First Aid (129) en sus tablas, pero los jugadores ya no pueden aprenderla.
+    @{ Name = "Retail";  Product = "wow";  Build = $RetailBuild;  Exclude = @(129) },
+    @{ Name = "Forever"; Product = "wowf"; Build = $ForeverBuild; Exclude = @() }
 )
 
 function Get-ProjectRoot {
@@ -117,12 +118,13 @@ function Add-ToSetMap {
 }
 
 function Build-ProfessionData {
-    param([string]$Build)
+    param([string]$Build, [int[]]$Exclude)
 
     # SkillLine: sube por ParentSkillLineID hasta la profesión base (p. ej. "Khaz Algar Alchemy" -> Alchemy).
     $parents = @{}
     $icons = @{}
     foreach ($row in (Get-Table "SkillLine" $Build)) {
+        if ($Exclude -contains [int]$row.ID) { continue }
         $parents[[int]$row.ID] = [int]$row.ParentSkillLineID
         $icons[[int]$row.ID] = [int]$row.SpellIconFileID
     }
@@ -133,7 +135,7 @@ function Build-ProfessionData {
         $current = $skillLine
         $result = 0
         for ($i = 0; $i -lt 5 -and $current -gt 0; $i++) {
-            if ($ProfessionBits.ContainsKey($current)) { $result = $current; break }
+            if ($ProfessionBits.ContainsKey($current) -and $icons.ContainsKey($current)) { $result = $current; break }
             if (-not $parents.ContainsKey($current)) { break }
             $current = $parents[$current]
         }
@@ -255,7 +257,7 @@ if (-not (Test-Path -LiteralPath $outDir)) {
 foreach ($target in $Targets) {
     $build = Resolve-Build -Product $target.Product -Build $target.Build
     Write-Host "==== $($target.Name): build $build ===="
-    $data = Build-ProfessionData -Build $build
+    $data = Build-ProfessionData -Build $build -Exclude $target.Exclude
     $path = Join-Path $outDir "ProfessionData_$($target.Name).lua"
     $count = Write-DataFile -Path $path -Flavor $target.Name -Build $build -Data $data
     $size = [Math]::Round((Get-Item -LiteralPath $path).Length / 1KB, 1)

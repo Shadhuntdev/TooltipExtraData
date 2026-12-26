@@ -12,7 +12,7 @@ param(
 # in-game changelog window. [Unreleased] is skipped. Markdown is converted to WoW
 # escape codes: **bold** -> white, `code` -> gold.
 # Bullets that end with <!-- dev --> are project-only (scripts, build, repo) and are
-# left out of the window; the HTML comment stays hidden on CurseForge too.
+# left out of the window, and so is a version with only such bullets; the HTML comment stays hidden on CurseForge too.
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
@@ -73,9 +73,6 @@ foreach ($line in $lines) {
             $current = $null
             continue
         }
-        if ($versions.Count -ge $MaxVersions) {
-            break
-        }
         $current = [pscustomobject]@{
             Version  = $versionMatch.Groups["version"].Value
             Date     = $versionMatch.Groups["date"].Value
@@ -122,6 +119,9 @@ foreach ($line in $lines) {
 if ($versions.Count -eq 0) {
     throw "No released versions found in $ChangelogPath."
 }
+
+# Versions with only project entries have nothing to show in the game.
+$versions = @($versions | Where-Object { @($_.Sections | Where-Object { $_.Items.Count -gt 0 }).Count -gt 0 } | Select-Object -First $MaxVersions)
 
 $out = New-Object System.Collections.Generic.List[string]
 $out.Add("-- Generado por scripts/build-changelog.ps1 desde CHANGELOG.md. No editar a mano.")
